@@ -1,0 +1,56 @@
+---
+- name: Look up the project
+  kubernetes.core.k8s_info:
+    api_version: project.openshift.io/v1
+    kind: Project
+    name: "{{ keycloak_project }}"
+  register: _keycloak_project
+
+# ProjectRequest is create-only, so guard it instead of relying on apply.
+- name: Create the project
+  kubernetes.core.k8s:
+    definition:
+      apiVersion: project.openshift.io/v1
+      kind: ProjectRequest
+      metadata:
+        name: "{{ keycloak_project }}"
+  when: _keycloak_project.resources | length == 0
+
+# Generated once per cluster and reused: Postgres, the Keycloak admin and the
+# realm users only take their passwords on first start/import, so a new
+# value later would lock the playbook out instead of rotating anything.
+- name: Load or generate Keycloak passwords
+  ansible.builtin.set_fact:
+    _keycloak_admin_password: "{{ lookup('ansible.builtin.password', _dir ~ '/keycloak_admin_password', chars=['ascii_letters', 'digits'], length=24) }}"
+    _keycloak_db_password: "{{ lookup('ansible.builtin.password', _dir ~ '/keycloak_db_password', chars=['ascii_letters', 'digits'], length=32) }}"
+    _keycloak_users: >-
+      {{ _keycloak_users | default([]) + [item | combine({'password': lookup('ansible.builtin.password',
+         _dir ~ '/user_' ~ item.username ~ '_password', chars=['ascii_letters', 'digits'], length=16)})] }}
+  loop: "{{ keycloak_realm_users }}"
+  loop_control:
+    label: "{{ item.username }}"
+  vars:
+    _dir: "{{ preflight_secrets_dir }}/{{ preflight_cluster_domain }}"
+  no_log: true
+
+- name: Deploy Keycloak (realm {{ preflight_keycloak_realm }})
+  kubernetes.core.helm:
+    name: "{{ keycloak_release }}"
+    chart_ref: "{{ keycloak_chart }}"
+    release_namespace: "{{ keycloak_project }}"
+    wait: true
+    timeout: 5m
+    values:
+      chartChecksum: "{{ preflight_chart_checksums.keycloak }}"
+      clusterDomain: "{{ preflight_cluster_domain }}"
+      keycloak:
+        adminPassword: "{{ _keycloak_admin_password }}"
+      postgres:
+        password: "{{ _keycloak_db_password }}"
+      realm:
+        users: "{{ _keycloak_users }}"
+        marketplace:
+          backendClientSecret: "{{ preflight_backend_client_secret }}"
+          frontendHost: "{{ preflight_frontend_host }}"
+        openclawClient:
+          clientSecret: "{{ preflight_openclaw_client_secret }}"

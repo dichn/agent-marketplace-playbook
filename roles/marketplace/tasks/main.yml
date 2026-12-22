@@ -1,0 +1,59 @@
+---
+- name: Package the OpenClaw chart into the openclaw-chart ConfigMap
+  ansible.builtin.include_tasks: openclaw_chart.yml
+
+- name: Deploy the Agent Marketplace (frontend + backend)
+  kubernetes.core.helm:
+    name: "{{ marketplace_release_name }}"
+    chart_ref: "{{ marketplace_chart }}"
+    release_namespace: "{{ marketplace_project_name }}"
+    wait: true
+    timeout: 5m
+    values:
+      chartChecksum: "{{ preflight_chart_checksums['agent-marketplace'] }}"
+      global:
+        keycloak:
+          url: "{{ preflight_keycloak_url }}"
+          realm: "{{ preflight_keycloak_realm }}"
+      backend:
+        env:
+          keycloakClientSecret: "{{ preflight_backend_client_secret }}"
+          openclawClientSecret: "{{ preflight_openclaw_client_secret }}"
+          routeBaseDomain: "{{ preflight_cluster_domain }}"
+          # MLflow off: no tracing proxy, and agents use the chart's own
+          # (official) image instead of a custom MLflow build.
+          mlflowTrackingUri: ""
+          openclawImage: ""
+        route:
+          host: "{{ preflight_backend_host }}"
+        image:
+          repository: "{{ marketplace_registry }}/{{ marketplace_project_name }}/agent-marketplace-backend"
+          tag: "{{ marketplace_tag }}"
+          pullPolicy: Always
+      frontend:
+        route:
+          host: "{{ preflight_frontend_host }}"
+        image:
+          repository: "{{ marketplace_registry }}/{{ marketplace_project_name }}/agent-marketplace-frontend"
+          tag: "{{ marketplace_tag }}"
+          pullPolicy: Always
+      mlflow:
+        enabled: false
+  register: _marketplace_release
+
+# The backend extracts the chart from the ConfigMap in an init container, so
+# a new chart only takes effect on a fresh pod.
+- name: Restart the backend to pick up a changed OpenClaw chart
+  ansible.builtin.command: >-
+    oc rollout restart deployment/{{ marketplace_release_name }}-backend -n {{ marketplace_project_name }}
+  when: _marketplace_chart_cm is changed and _marketplace_release is not changed
+  changed_when: true
+
+- name: Show endpoints
+  ansible.builtin.debug:
+    msg:
+      - "Frontend:       https://{{ preflight_frontend_host }}"
+      - "Backend API:    https://{{ preflight_backend_host }}/api"
+      - "Keycloak admin: {{ preflight_keycloak_url }} (user admin)"
+      - "Passwords:      {{ preflight_secrets_dir | realpath }}/{{ preflight_cluster_domain }}/ (keycloak_admin_password, user_<name>_password)"
+      - "Agents runtime: {{ marketplace_openclaw_runtime_class or 'default (runc)' }}"

@@ -1,0 +1,58 @@
+{{- if .Values.mlflow.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent-marketplace.mlflow.fullname" . }}-proxy-script
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+data:
+  proxy.py: |
+    # Injects the two headers RHOAI's multi-tenant MLflow requires
+    # (x-mlflow-workspace, Authorization) that the OpenClaw npm client
+    # never sends (mlflow/mlflow#23898), then forwards everything else
+    # to the real MLflow instance. Reads the pod's own SA token fresh on
+    # every request so kubelet's automatic token rotation just works.
+    import os, ssl, urllib.request, urllib.error
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    UPSTREAM = os.environ["MLFLOW_UPSTREAM"]
+    WORKSPACE = os.environ["MLFLOW_WORKSPACE"]
+    TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    CTX = ssl._create_unverified_context()
+
+    def _target(path):
+        # RHOAI serves the JSON REST tracking API under /mlflow/api/... but
+        # OTLP trace ingestion (what @mlflow/core's exporter posts to) under
+        # a bare /v1/... — same convention as this cluster's own gateway
+        # HTTPRoute, which only rewrites /mlflow/v1/* to /v1/*.
+        return UPSTREAM + path if path.startswith("/v1/") else UPSTREAM + "/mlflow" + path
+
+    class Proxy(BaseHTTPRequestHandler):
+        def _forward(self):
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if length else None
+            req = urllib.request.Request(_target(self.path), data=body, method=self.command)
+            for k, v in self.headers.items():
+                if k.lower() not in ("host", "content-length"):
+                    req.add_header(k, v)
+            req.add_header("Authorization", f"Bearer {open(TOKEN_PATH).read().strip()}")
+            req.add_header("x-mlflow-workspace", WORKSPACE)
+            try:
+                resp = urllib.request.urlopen(req, context=CTX)
+                status, payload, headers = resp.status, resp.read(), resp.headers.items()
+            except urllib.error.HTTPError as e:
+                status, payload, headers = e.code, e.read(), e.headers.items()
+            self.send_response(status)
+            for k, v in headers:
+                if k.lower() not in ("transfer-encoding", "connection"):
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = _forward
+
+        def log_message(self, *args):
+            pass
+
+    HTTPServer(("0.0.0.0", 5000), Proxy).serve_forever()
+{{- end }}

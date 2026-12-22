@@ -1,0 +1,59 @@
+{{- $logoutHref := include "openclaw.logoutHref" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-nginx-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: {{ .Release.Name }}
+data:
+  nginx.conf: |
+    worker_processes auto;
+    error_log /dev/stderr warn;
+    pid /tmp/nginx.pid;
+    events {
+        worker_connections 256;
+    }
+    http {
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+        access_log off;
+        sendfile on;
+        keepalive_timeout 65;
+        client_body_temp_path /tmp/nginx-body;
+        proxy_temp_path /tmp/nginx-proxy;
+        fastcgi_temp_path /tmp/nginx-fastcgi;
+        uwsgi_temp_path /tmp/nginx-uwsgi;
+        scgi_temp_path /tmp/nginx-scgi;
+
+        map $http_upgrade $connection_upgrade {
+            default upgrade;
+            ''      close;
+        }
+
+        server {
+            listen 8080;
+            server_name _;
+
+            location / {
+                proxy_pass http://127.0.0.1:18789;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection $connection_upgrade;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header X-Forwarded-Preferred-Username $http_x_forwarded_preferred_username;
+                proxy_set_header Accept-Encoding "";
+                proxy_hide_header Content-Security-Policy;
+                proxy_hide_header Content-Security-Policy-Report-Only;
+                proxy_read_timeout 3600s;
+                proxy_send_timeout 3600s;
+
+                sub_filter '</head>' '<style>.login-gate{animation:oc-hide 5s forwards}.login-gate .login-gate__failure{animation:none;opacity:1}@keyframes oc-hide{0%,90%{opacity:0;pointer-events:none}100%{opacity:1;pointer-events:auto}}.oc-toolbar{position:fixed;top:16px;right:16px;z-index:99999;display:flex;gap:12px;font:13px/1 -apple-system,sans-serif}.oc-toolbar a,.oc-toolbar button{padding:0;border:none;background:none;color:#888;cursor:pointer;text-decoration:none;font:inherit;transition:color .15s}.oc-toolbar a:hover,.oc-toolbar button:hover{color:#333}#oc-logout-btn:hover{color:#c33!important}html[data-theme-mode=dark] .oc-toolbar a,html[data-theme-mode=dark] .oc-toolbar button{color:#999}html[data-theme-mode=dark] .oc-toolbar a:hover,html[data-theme-mode=dark] .oc-toolbar button:hover{color:#fff}html[data-theme-mode=dark] #oc-logout-btn:hover{color:#f66!important}#oc-user-popup{display:none;position:fixed;top:24px;right:16px;z-index:100000;padding:12px 16px;border:1px solid rgba(0,0,0,0.1);border-radius:6px;background:#fff;color:#333;box-shadow:0 2px 8px rgba(0,0,0,0.12);font:13px/1.6 -apple-system,sans-serif;min-width:180px}#oc-user-popup.show{display:block}html[data-theme-mode=dark] #oc-user-popup{background:#2a2a2a;color:#ddd;border-color:rgba(255,255,255,0.1);box-shadow:0 2px 8px rgba(0,0,0,0.4)}</style></head>';
+                sub_filter '</body>' '<div class="oc-toolbar"><span id="oc-user-btn" onclick="window._ocUser()"></span><a id="oc-logout-btn" href="{{ $logoutHref }}">Logout</a></div><div id="oc-user-popup"><div id="oc-user-info"></div></div><script>fetch("/oauth2/userinfo").then(function(r){return r.json()}).then(function(d){window._ocData=d;var b=document.getElementById("oc-user-btn");if(b)b.textContent=d.preferredUsername||d.user||d.email||"User"}).catch(function(){var b=document.getElementById("oc-user-btn");if(b)b.textContent="User"});window._ocUser=function(){var p=document.getElementById("oc-user-popup"),i=document.getElementById("oc-user-info");if(!p)return;if(p.classList.contains("show")){p.classList.remove("show");return}var d=window._ocData||{};var u=d.preferredUsername||d.user||d.email||"unknown";var e=d.email||"N/A";if(i)i.innerHTML="<b>User:</b> "+u+"<br><b>Email:</b> "+e;p.classList.add("show")};document.addEventListener("click",function(e){var p=document.getElementById("oc-user-popup");if(p&&!p.contains(e.target)&&e.target.id!=="oc-user-btn")p.classList.remove("show")})</script></body>';
+                sub_filter_once on;
+            }
+        }
+    }

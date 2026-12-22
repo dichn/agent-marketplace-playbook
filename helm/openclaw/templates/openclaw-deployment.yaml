@@ -1,0 +1,309 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: {{ .Release.Name }}
+    {{- range $k, $v := .Values.extraLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+  {{- if .Values.extraAnnotations }}
+  annotations:
+    {{- range $k, $v := .Values.extraAnnotations }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+        {{- range $k, $v := .Values.extraLabels }}
+        {{ $k }}: {{ $v | quote }}
+        {{- end }}
+      annotations:
+        # The init container copies config onto the PVC only at pod start,
+        # so roll the pod whenever the rendered config or secrets change.
+        checksum/config: {{ include (print $.Template.BasePath "/openclaw-config.yaml") . | sha256sum }}
+        checksum/secrets: {{ include (print $.Template.BasePath "/openclaw-secrets.yaml") . | sha256sum }}
+        {{- range $k, $v := .Values.extraAnnotations }}
+        {{ $k }}: {{ $v | quote }}
+        {{- end }}
+    spec:
+      {{- if .Values.openclaw.runtimeClassName }}
+      runtimeClassName: {{ .Values.openclaw.runtimeClassName | quote }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init-config
+          image: busybox:latest
+          command:
+            - sh
+            - -c
+            - |
+              cp /tmp/config/openclaw.json /data/openclaw.json
+              {{- include "openclaw.allowedEmails" . }}
+              {{- range .Values.oauth2Proxy.allowedEmails }}
+              echo "{{ . }}" >> /data/allowed-emails.txt
+              {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /tmp/config
+            - name: data
+              mountPath: /data
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+        {{- if .Values.openclaw.skills }}
+        - name: install-skills
+          image: {{ .Values.openclaw.image }}
+          # Pre-installs ClawHub (https://clawhub.ai/) skills onto the PVC
+          # before the gateway's first start, so a freshly-deployed agent
+          # (e.g. "Marketing Assistant", "HR Assistant") already has its
+          # domain-specific skill available. Uses the same image + PVC mount
+          # as the main container, so `openclaw skills install --global`
+          # writes into the shared skills dir the gateway will read from
+          # (/home/node/.openclaw/skills). `|| true` on each install means one
+          # skill failing to install (e.g. ClawHub unreachable) doesn't block
+          # the whole pod from starting.
+          command:
+            - sh
+            - -c
+            - |
+              export HOME=/home/node
+              export OPENCLAW_HOME=/home/node
+              {{- range .Values.openclaw.skills }}
+              echo "Installing ClawHub skill: {{ . }}"
+              openclaw skills install {{ . }} --global --acknowledge-clawhub-risk || true
+              {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.openclaw
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+        {{- end }}
+        {{- if .Values.mlflow.enabled }}
+        - name: install-mlflow-plugin
+          # Same custom image as the main container (see
+          # agent-marketplace openshift/openclaw.Dockerfile) — the MLflow plugin is already
+          # patched and npm-installed into its /home/node/prebuilt-mlflow-
+          # plugin layer, so this container only ever copies files and
+          # registers them; no npm/sed/node-patching at pod startup.
+          image: {{ .Values.openclaw.image }}
+          # Two things this still has to do at runtime, not build time:
+          #   1. Copy the plugin from the image layer onto the PVC (the
+          #      chart's `plugins.load.paths` config, in openclaw-config.yaml,
+          #      points OpenClaw at a PVC path, since PVC content is what
+          #      survives pod restarts/rescheduling — the image layer itself
+          #      doesn't).
+          #   2. Register it with OpenClaw's CLI (`plugins install --link`
+          #      + `registry --refresh`) so the gateway's persisted plugin
+          #      registry — separate bookkeeping from the config file above,
+          #      stored in the PVC's state database — knows about it.
+          # Both are guarded by a marker so they only run ONCE per agent's
+          # lifetime (first deploy), never again on pod restart — each CLI
+          # call boots the full OpenClaw runtime (~15s) to run a one-line
+          # command, so re-running all three on every restart (the previous
+          # behavior) cost ~35-50s every single time the pod restarted.
+          command:
+            - sh
+            - -c
+            - |
+              # Skip entirely if the MLflow proxy is unreachable (e.g. this
+              # cluster has no RHOAI, or --set mlflow.trackingUri= was left
+              # blank) — no point registering a plugin that can't trace.
+              if [ -z "{{ .Values.mlflow.trackingUri }}" ] || \
+                 ! timeout 5 curl -sf "{{ .Values.mlflow.trackingUri }}/" >/dev/null 2>&1; then
+                echo "MLflow tracking URI unset or unreachable — skipping plugin registration"
+                exit 0
+              fi
+
+              REGISTERED_MARKER=/home/node/.openclaw/.mlflow-plugin-registered
+              if [ -f "$REGISTERED_MARKER" ]; then
+                echo "MLflow plugin already registered on this PVC — nothing to do"
+                exit 0
+              fi
+
+              export HOME=/home/node
+              export OPENCLAW_HOME=/home/node
+              cp -r /home/node/prebuilt-mlflow-plugin /home/node/.openclaw/mlflow-plugin-src
+              openclaw plugins install /home/node/.openclaw/mlflow-plugin-src --link || true
+              openclaw plugins registry --refresh || true
+              touch "$REGISTERED_MARKER"
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.openclaw
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+        {{- end }}
+      containers:
+        - name: openclaw
+          image: {{ .Values.openclaw.image }}
+          ports:
+            - containerPort: 18789
+              name: gateway
+          env:
+            # OPENCLAW_HOME is openclaw's own config-dir root (-> .openclaw,
+            # the PVC below). HOME is Node's os.homedir() fallback -- this
+            # image doesn't set it for OpenShift's arbitrary runtime UID,
+            # so it resolves to "/" instead of a writable path, breaking
+            # fallbacks like the SQLite worker's temp dir. Pointed at the
+            # same PVC (not plain /home/node) so anything created there is
+            # owned by the runtime UID, not the image's build-time UID --
+            # see agent-marketplace openshift/openclaw.Dockerfile for the related chmod fix.
+            - name: HOME
+              value: "/home/node/.openclaw"
+            - name: OPENCLAW_HOME
+              value: "/home/node"
+            - name: NODE_ENV
+              value: "production"
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: OPENAI_API_KEY
+            - name: OPENAI_API_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: OPENAI_API_BASE
+            # Lets in-pod internal clients (sub-agent announce, the CLI)
+            # authenticate to the trusted-proxy gateway; see openclaw-secrets.yaml.
+            - name: OPENCLAW_GATEWAY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: OPENCLAW_GATEWAY_PASSWORD
+            {{- if .Values.mlflow.enabled }}
+            - name: MLFLOW_TRACKING_URI
+              value: {{ .Values.mlflow.trackingUri | quote }}
+            - name: MLFLOW_EXPERIMENT_ID
+              value: {{ .Values.mlflow.experimentId | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.openclaw
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+
+        - name: nginx-proxy
+          image: {{ .Values.nginx.image }}
+          ports:
+            - containerPort: 8080
+              name: http
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+
+        - name: oauth2-proxy
+          image: {{ .Values.oauth2Proxy.image }}
+          args:
+            - --provider=keycloak-oidc
+            - --oidc-issuer-url={{ include "openclaw.keycloakUrl" . }}/realms/{{ include "openclaw.keycloakRealm" . }}
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:8080
+            - --redirect-url=https://{{ include "openclaw.openclawHost" . }}/oauth2/callback
+            - --authenticated-emails-file=/home/node/.openclaw/allowed-emails.txt
+            - --pass-access-token=true
+            - --set-xauthrequest=true
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --cookie-name=_oauth2_{{ .Release.Name | replace "-" "_" }}
+            - --scope=openid email profile
+            - --skip-provider-button=true
+            - --ssl-insecure-skip-verify=true
+            - --cookie-refresh=4m
+            - --whitelist-domain=.{{ include "openclaw.appsDomain" . }}
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: OAUTH2_PROXY_CLIENT_ID
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: OAUTH2_PROXY_CLIENT_SECRET
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: OAUTH2_PROXY_COOKIE_SECRET
+          volumeMounts:
+            - name: data
+              mountPath: /home/node/.openclaw
+              readOnly: true
+          ports:
+            - containerPort: 4180
+              name: proxy
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-data
+        - name: nginx-config
+          configMap:
+            name: {{ .Release.Name }}-nginx-config

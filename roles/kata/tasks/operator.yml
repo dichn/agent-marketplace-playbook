@@ -1,0 +1,38 @@
+---
+- name: Subscribe to the sandboxed-containers operator
+  kubernetes.core.k8s:
+    definition:
+      - apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: "{{ kata_operator_namespace }}"
+      - apiVersion: operators.coreos.com/v1
+        kind: OperatorGroup
+        metadata:
+          name: sandboxed-containers
+          namespace: "{{ kata_operator_namespace }}"
+        spec:
+          targetNamespaces: ["{{ kata_operator_namespace }}"]
+      - apiVersion: operators.coreos.com/v1alpha1
+        kind: Subscription
+        metadata:
+          name: sandboxed-containers-operator
+          namespace: "{{ kata_operator_namespace }}"
+        spec:
+          channel: "{{ kata_operator_channel }}"
+          installPlanApproval: Automatic
+          name: sandboxed-containers-operator
+          source: redhat-operators
+          sourceNamespace: openshift-marketplace
+
+- name: Wait for the operator CSV to reach Succeeded
+  kubernetes.core.k8s_info:
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+    namespace: "{{ kata_operator_namespace }}"
+  register: _kata_csvs
+  until: >-
+    _kata_csvs.resources | selectattr('metadata.name', 'match', 'sandboxed-containers-operator')
+    | selectattr('status.phase', 'defined') | selectattr('status.phase', 'eq', 'Succeeded') | list | length > 0
+  retries: 40
+  delay: 15

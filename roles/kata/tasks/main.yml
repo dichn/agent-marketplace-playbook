@@ -1,0 +1,9 @@
+---
+- name: Provision a kata-eligible node
+  ansible.builtin.include_tasks: machineset.yml
+
+- name: Install the OpenShift Sandboxed Containers Operator
+  ansible.builtin.include_tasks: operator.yml
+
+- name: Configure the kata RuntimeClass
+  ansible.builtin.include_tasks: kataconfig.yml

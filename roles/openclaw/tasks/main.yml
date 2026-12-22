@@ -1,0 +1,52 @@
+---
+# Per release, generated once and reused so re-runs don't log users out.
+- name: Load or generate the oauth2-proxy cookie secret
+  ansible.builtin.set_fact:
+    _openclaw_cookie_secret: >-
+      {{ lookup('ansible.builtin.password', preflight_secrets_dir ~ '/' ~ preflight_cluster_domain ~ '/cookie_' ~ openclaw_namespace ~ '_' ~ openclaw_release,
+                chars=['ascii_letters', 'digits'], length=32) }}
+  no_log: true
+
+- name: Deploy OpenClaw {{ openclaw_release }}
+  kubernetes.core.helm:
+    name: "{{ openclaw_release }}"
+    chart_ref: "{{ openclaw_chart }}"
+    release_namespace: "{{ openclaw_namespace }}"
+    create_namespace: true
+    wait: true
+    timeout: 10m
+    values:
+      chartChecksum: "{{ preflight_chart_checksums.openclaw }}"
+      clusterDomain: "{{ preflight_cluster_domain }}"
+      namespace: "{{ openclaw_namespace }}"
+      keycloak:
+        url: "{{ openclaw_keycloak_url }}"
+        realm: "{{ openclaw_keycloak_realm }}"
+      openclaw:
+        storageSize: "{{ openclaw_storage_size }}"
+        allowedUsers: ["{{ openclaw_user }}"]
+        skills: "{{ openclaw_skills }}"
+        agents: "{{ openclaw_extra_agents }}"
+        agentToAgent: "{{ openclaw_agent_to_agent | bool }}"
+        runtimeClassName: "{{ openclaw_runtime_class_name }}"
+      oauth2Proxy:
+        clientSecret: "{{ openclaw_client_secret }}"
+        cookieSecret: "{{ _openclaw_cookie_secret }}"
+        allowedEmails: ["{{ openclaw_user }}@{{ openclaw_email_domain }}"]
+      extraLabels: "{{ _openclaw_labels if openclaw_marketplace_visible | bool else {} }}"
+      extraAnnotations: "{{ {'agent.marketplace/agent-display-name': openclaw_agent_display_name} if openclaw_marketplace_visible | bool else {} }}"
+      llm:
+        apiKey: "{{ openclaw_llm_api_key }}"
+        apiBase: "{{ openclaw_llm_api_base }}"
+        models: "{{ openclaw_llm_models }}"
+
+  vars:
+    _openclaw_labels:
+      agent.marketplace/managed: "true"
+      agent.marketplace/owner: "{{ openclaw_user }}"
+      agent.marketplace/agent-id: "{{ openclaw_agent_id }}"
+      agent.marketplace/deployment-name: "{{ openclaw_release }}"
+
+- name: Show the OpenClaw URL
+  ansible.builtin.debug:
+    msg: "https://{{ openclaw_release }}-{{ openclaw_namespace }}.{{ preflight_apps_domain }} (log in as {{ openclaw_user }})"

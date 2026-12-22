@@ -1,0 +1,28 @@
+# Minimal catalog used only by the test suite — mirrors backend/catalog.yaml's
+# shape but keeps two agents (one per deployment engine) so tests exercise
+# both the helm and k8s orchestration code paths.
+agents:
+  - id: "test-agent-helm"
+    displayName: "Test Helm Agent"
+    description: "Agent for testing the helm-based deployment engine."
+    labels: ["test"]
+    deployment:
+      type: "helm"
+      chartRepository: "https://charts.example.com/agents"
+      chartName: "test-agent"
+      chartVersion: "1.0.0"
+    env:
+      required: ["MODEL_API_KEY"]
+      optional: ["LOG_LEVEL"]
+
+  - id: "test-agent-k8s"
+    displayName: "Test K8s Agent"
+    description: "Agent for testing the plain-k8s deployment engine."
+    labels: ["test", "k8s"]
+    deployment:
+      type: "k8s"
+      image: "quay.io/example/test-agent:1.0.0"
+      port: 8080
+    env:
+      required: []
+      optional: ["LOG_LEVEL"]

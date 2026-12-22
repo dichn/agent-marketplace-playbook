@@ -1,0 +1,10 @@
+---
+marketplace_chart: "{{ playbook_dir }}/../helm/agent-marketplace"
+marketplace_openclaw_chart: "{{ playbook_dir }}/../helm/openclaw"
+marketplace_project_name: "{{ preflight_project }}"
+marketplace_release_name: "{{ preflight_release }}"
+marketplace_tag: "{{ marketplace_image_tag | default('latest') }}"
+# Auto-deployed agents get runtimeClassName=kata baked into the chart the
+# backend installs from.
+marketplace_openclaw_runtime_class: "{{ 'kata' if kata_enabled | default(false) | bool else '' }}"
+marketplace_registry: image-registry.openshift-image-registry.svc:5000

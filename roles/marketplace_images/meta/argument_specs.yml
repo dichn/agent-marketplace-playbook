@@ -1,0 +1,13 @@
+---
+argument_specs:
+  main:
+    short_description: Build backend and frontend images with S2I binary builds
+    options:
+      marketplace_images_src_dir: {type: path, default: "{{ agent_marketplace_src_dir }}",
+                                   description: "App source dir holding backend/ and frontend/ (default <repo>/src/agent-marketplace)."}
+      marketplace_images_project: {type: str, default: "{{ preflight_project }}", description: Project to build in.}
+      marketplace_images_tag: {type: str, default: latest, description: ImageStream tag.}
+      marketplace_images_buildconfig_dir: {type: path, default: "<repo>/openshift", description: BuildConfig templates.}
+      marketplace_images_rebuild: {type: bool, default: false, description: Rebuild even if the ImageStreamTag exists.}
+      marketplace_images_rsync_excludes: {type: list, elements: str, default: [.venv, __pycache__, .pytest_cache, node_modules, dist, .env],
+                                          description: Paths never uploaded.}

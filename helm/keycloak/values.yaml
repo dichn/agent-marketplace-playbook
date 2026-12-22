@@ -1,0 +1,97 @@
+# ==============================================================================
+# Self-contained Keycloak chart for the Agent Marketplace.
+#
+# Deploys Keycloak 25 + PostgreSQL and auto-imports a single realm backing
+# BOTH marketplace SSO (frontend/backend clients) AND per-user OpenClaw SSO
+# (oauth2-proxy client) — so any realm user can log in to both with one
+# identity. Install into the same namespace as the marketplace release, or
+# standalone:
+#
+#   helm install keycloak ./helm/keycloak -n agent-marketplace --create-namespace \
+#     --set clusterDomain=<your-cluster-domain>
+#
+# No resource here hardcodes a namespace — everything lands in whatever
+# namespace `helm install -n <ns>` targets (via `.Release.Namespace`).
+# ==============================================================================
+
+# REQUIRED - OpenShift cluster domain, e.g. cluster-xxx.example.com
+clusterDomain: ""
+
+keycloak:
+  image: quay.io/keycloak/keycloak:25.0
+  adminUser: admin
+  # REQUIRED - no default; the playbook generates one per cluster.
+  adminPassword: ""
+
+postgres:
+  image: registry.redhat.io/rhel9/postgresql-15:latest
+  database: keycloak
+  user: keycloak
+  # REQUIRED - no default; the playbook generates one per cluster.
+  password: ""
+  storageSize: 5Gi
+
+realm:
+  name: agent-marketplace
+  displayName: Agent Marketplace
+
+  roles:
+    - name: agent-marketplace-user
+      description: "Can browse the catalog and manage their own deployments"
+    - name: agent-marketplace-admin
+      description: "Can manage the agent catalog and view all deployments"
+
+  # OpenClaw's oauth2-proxy client — shared across every per-user OpenClaw
+  # instance the marketplace backend auto-deploys (see helm/openclaw's
+  # oauth2Proxy.clientId, and app/services/deployment_service.py). The
+  # trailing-`*` redirect URI below means brand-new users work without ever
+  # touching this chart again: Keycloak treats a registered URI ending in
+  # `*` as a prefix match, covering every future `openclaw-<user>-<namespace>`
+  # host. Per-user entries are also generated from `realm.users` below as a
+  # belt-and-suspenders safety net for the seeded demo users.
+  openclawClient:
+    clientId: openclaw-proxy
+    # REQUIRED - generate one (e.g. `openssl rand -hex 32`) and pass the
+    # SAME value to the marketplace backend's OPENCLAW_CLIENT_SECRET, since
+    # every OpenClaw instance's oauth2-proxy authenticates as this one
+    # shared client. See templates/_helpers.tpl.
+    clientSecret: ""
+    # Must match OPENCLAW_NAMESPACE in backend/app/services/deployment_service.py
+    # (the shared namespace the marketplace backend `helm upgrade --install`s
+    # every user's OpenClaw release into) — only used to build the per-user
+    # redirect URI hostnames below, not where Keycloak itself is deployed.
+    namespace: agents
+
+  marketplace:
+    frontendClientId: agent-marketplace-frontend
+    backendClientId: agent-marketplace-backend
+    # REQUIRED - generate one and pass the SAME value to the marketplace
+    # backend's KEYCLOAK_CLIENT_SECRET. See templates/_helpers.tpl.
+    backendClientSecret: ""
+    # Exact host the marketplace frontend Route will be served from (no
+    # scheme, no path), e.g. "agent-marketplace-frontend-agent-marketplace.
+    # apps.<clusterDomain>". REQUIRED for real browser SSO login to work —
+    # Keycloak's redirect_uri wildcard only supports a *trailing* `*`
+    # (simple prefix match), not a mid-string DNS-style wildcard, so a
+    # generic "https://*.<domain>/*" pattern can never actually match any
+    # real redirect_uri. Passed automatically by openshift/deploy.sh, which
+    # already computes this host deterministically before deploying
+    # Keycloak. Leave blank only for local dev (http://localhost:3000
+    # already covers that case below).
+    frontendHost: ""
+
+  # Demo users seeded on first import. Each needs a `password` (none are
+  # committed; the playbook generates them per cluster). Additional users can also just be added later in the
+  # Keycloak Admin Console with no chart redeploy needed (the wildcard
+  # redirect URI above covers their OpenClaw callback automatically).
+  users:
+    - username: alice
+      email: alice@openclaw.local
+      firstName: Alice
+      lastName: User
+      isAdmin: false
+    - username: bob
+      email: bob@openclaw.local
+      firstName: Bob
+      lastName: User
+      isAdmin: false

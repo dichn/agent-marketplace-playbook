@@ -1,0 +1,37 @@
+# Copy this file to a private location and replace every REPLACE_ME value.
+clusterDomain: REPLACE_ME_CLUSTER_DOMAIN
+namespace: agents
+
+keycloak:
+  url: https://REPLACE_ME_KEYCLOAK_HOST
+  realm: REPLACE_ME_REALM
+
+openclaw:
+  image: ghcr.io/openclaw/openclaw@sha256:2f5ce8848a1a69b3c460622e566cb9395da9fd18d7ef7b038cd8e2c4f195decf
+  storageSize: 10Gi
+  allowedUsers:
+    - alice
+  skills: []
+  runtimeClassName: ""
+
+oauth2Proxy:
+  image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+  clientId: openclaw-proxy
+  clientSecret: REPLACE_ME_KEYCLOAK_CLIENT_SECRET
+  cookieSecret: REPLACE_ME_UNIQUE_COOKIE_SECRET
+  allowedEmails:
+    - alice@example.com
+
+llm:
+  apiKey: REPLACE_ME_LLM_API_KEY
+  apiBase: https://REPLACE_ME_LLM_API_BASE/v1
+  models:
+    - id: REPLACE_ME_MODEL_ID
+      name: REPLACE_ME_MODEL_NAME
+      api: openai-completions
+
+# Requires a custom image with the MLflow plugin; leave disabled.
+mlflow:
+  enabled: false
+  trackingUri: ""
+  experimentId: ""

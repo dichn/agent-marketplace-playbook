@@ -1,0 +1,8 @@
+---
+preflight_required_binaries: [oc, helm, rsync]
+# Generated secrets live here, one subdir per cluster domain (gitignored).
+preflight_secrets_dir: "{{ playbook_dir }}/../.secrets"
+preflight_project: "{{ marketplace_project | default('agent-marketplace') }}"
+preflight_release: "{{ marketplace_release | default('agent-marketplace') }}"
+preflight_keycloak_realm: agent-marketplace
+preflight_helm_dir: "{{ playbook_dir }}/../helm"

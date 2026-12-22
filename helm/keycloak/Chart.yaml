@@ -1,0 +1,10 @@
+apiVersion: v2
+name: keycloak
+description: >
+  Keycloak SSO on OpenShift with PostgreSQL and realm auto-import. Backs
+  authentication for both the Agent Marketplace (frontend + backend) and
+  per-user Helm-based agents (e.g. OpenClaw's oauth2-proxy) in a single
+  shared realm — see templates/realm-config.yaml.
+type: application
+version: 1.0.0
+appVersion: "25.0"

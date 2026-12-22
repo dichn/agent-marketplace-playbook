@@ -1,0 +1,10 @@
+---
+marketplace_images_src_dir: "{{ agent_marketplace_src_dir }}"
+marketplace_images_project: "{{ preflight_project }}"
+marketplace_images_tag: "{{ marketplace_image_tag | default('latest') }}"
+marketplace_images_buildconfig_dir: "{{ playbook_dir }}/../openshift"
+# Images whose ImageStreamTag already exists are not rebuilt; set true to
+# rebuild from the current checkout (e.g. after code changes).
+marketplace_images_rebuild: false
+# Local-only cruft (venvs, node_modules, .env with real secrets) never uploaded.
+marketplace_images_rsync_excludes: [.venv, __pycache__, .pytest_cache, node_modules, dist, .env]

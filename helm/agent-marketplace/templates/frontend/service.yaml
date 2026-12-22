@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agent-marketplace.frontend.fullname" . }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+    {{- include "agent-marketplace.frontend.selectorLabels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "agent-marketplace.frontend.selectorLabels" . | nindent 4 }}
+  ports:
+    - port: {{ .Values.frontend.service.port }}
+      targetPort: {{ .Values.frontend.service.port }}

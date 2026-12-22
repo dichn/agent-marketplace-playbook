@@ -1,0 +1,71 @@
+{{- if .Values.mlflow.enabled }}
+# Never runs an MLflow server — this is a stdlib-only reverse proxy in front
+# of the cluster's existing RHOAI-managed MLflow instance
+# (mlflow.redhat-ods-applications.svc). RHOAI's MLflow is multi-tenant and
+# requires an `x-mlflow-workspace: <namespace>` header on every API call,
+# but the npm/TypeScript MLflow client (used by @mlflow/mlflow-openclaw)
+# has a confirmed upstream bug that never sends it
+# (https://github.com/mlflow/mlflow/issues/23898). This proxy injects that
+# header plus a bearer token, so OpenClaw's plugin — pointed at this proxy
+# via plain MLFLOW_TRACKING_URI — works unmodified.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-marketplace.mlflow.fullname" . }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+    app: {{ include "agent-marketplace.mlflow.fullname" . }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "agent-marketplace.mlflow.fullname" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "agent-marketplace.mlflow.fullname" . }}
+    spec:
+      serviceAccountName: {{ include "agent-marketplace.mlflow.fullname" . }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: proxy
+          image: {{ .Values.mlflow.image | quote }}
+          command: ["python3", "/proxy/proxy.py"]
+          env:
+            - name: MLFLOW_UPSTREAM
+              value: {{ .Values.mlflow.upstreamUrl | quote }}
+            - name: MLFLOW_WORKSPACE
+              value: {{ .Values.mlflow.workspace | quote }}
+          ports:
+            - containerPort: 5000
+              name: http
+          volumeMounts:
+            - name: proxy-script
+              mountPath: /proxy
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            tcpSocket:
+              port: 5000
+            initialDelaySeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: 5000
+            initialDelaySeconds: 5
+      volumes:
+        - name: proxy-script
+          configMap:
+            name: {{ include "agent-marketplace.mlflow.fullname" . }}-proxy-script
+{{- end }}

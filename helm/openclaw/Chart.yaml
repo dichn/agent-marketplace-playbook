@@ -1,0 +1,6 @@
+apiVersion: v2
+name: openclaw
+description: Standalone OpenClaw gateway on OpenShift with Keycloak SSO
+type: application
+version: 1.0.0
+appVersion: "latest"

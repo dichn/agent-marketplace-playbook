@@ -1,0 +1,4 @@
+ansible-core>=2.20
+kubernetes>=31.0
+ansible-lint>=25.0
+yamllint>=1.35

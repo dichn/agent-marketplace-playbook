@@ -1,0 +1,7 @@
+---
+- name: Set up the kata runtime (bare-metal node + Sandboxed Containers)
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: preflight
+    - role: kata

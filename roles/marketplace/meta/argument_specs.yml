@@ -1,0 +1,12 @@
+---
+argument_specs:
+  main:
+    short_description: Deploy the marketplace frontend and backend (MLflow off)
+    options:
+      marketplace_chart: {type: path, default: "<repo>/helm/agent-marketplace", description: Umbrella chart path.}
+      marketplace_openclaw_chart: {type: path, default: "<repo>/helm/openclaw", description: Chart the backend auto-deploys agents from.}
+      marketplace_project_name: {type: str, default: "{{ preflight_project }}", description: Target project.}
+      marketplace_release_name: {type: str, default: "{{ preflight_release }}", description: Helm release name.}
+      marketplace_tag: {type: str, default: latest, description: Image tag of the backend and frontend images.}
+      marketplace_openclaw_runtime_class: {type: str, default: "kata if kata_enabled else ''", description: runtimeClassName for auto-deployed agents.}
+      marketplace_registry: {type: str, default: image-registry.openshift-image-registry.svc:5000, description: Internal registry host.}

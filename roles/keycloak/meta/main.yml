@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: keycloak
+  author: Di Chen
+  description: Creates the marketplace project and deploys the self-contained Keycloak chart
+  license: Apache-2.0
+  min_ansible_version: "2.17"
+  platforms:
+    - name: GenericLinux
+      versions: [all]
+dependencies: []

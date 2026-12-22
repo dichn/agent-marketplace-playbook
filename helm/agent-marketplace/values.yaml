@@ -1,0 +1,209 @@
+# ==============================================================================
+# Agent Marketplace — default Helm values.
+#
+# These are safe, environment-agnostic defaults. Every cluster-specific value
+# (Keycloak URL, image registry, route hostname, branding, catalog contents)
+# should be overridden via a separate `-f values-<cluster>.yaml` file rather
+# than editing this file. See helm/values-demo.yaml for an example and
+# docs/deployment.md for the full multi-cluster workflow.
+# ==============================================================================
+
+global:
+  # Prefix used when the backend provisions a per-user namespace
+  # (agent-user-<sanitized-identifier>). Rarely needs overriding.
+  namespacePrefix: "agent-user-"
+
+  keycloak:
+    url: "https://keycloak.example.com"
+    realm: "agent-marketplace"
+
+# ------------------------------------------------------------------------------
+frontend:
+  replicaCount: 1
+
+  image:
+    # Populated by the OpenShift ImageStream after the S2I build completes
+    # (see openshift/frontend-buildconfig.yaml). Override per cluster.
+    repository: "image-registry.openshift-image-registry.svc:5000/agent-marketplace/agent-marketplace-frontend"
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+  service:
+    port: 8080
+
+  route:
+    enabled: true
+    # Leave blank to let OpenShift assign a default *.apps.<cluster-domain> host.
+    host: ""
+    tls: true
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+# ------------------------------------------------------------------------------
+backend:
+  replicaCount: 1
+
+  image:
+    repository: "image-registry.openshift-image-registry.svc:5000/agent-marketplace/agent-marketplace-backend"
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+  service:
+    port: 8080
+
+  # The frontend is a static SPA (build-time config only, see
+  # frontend.route below) — the browser calls the backend API directly,
+  # cross-origin, via this Route. CORS_ORIGINS in the backend Deployment
+  # template is derived automatically from frontend.route.host (falls back
+  # to "*" when that's left blank for an auto-assigned host).
+  route:
+    enabled: true
+    # Leave blank to let OpenShift assign a default *.apps.<cluster-domain> host.
+    host: ""
+    tls: true
+
+  env:
+    appEnv: "production"
+    keycloakClientId: "agent-marketplace-backend"
+    # Base64-independent — supplied via `--set backend.env.keycloakClientSecret=...`
+    # or a secrets values file that is *never* committed to git.
+    keycloakClientSecret: ""
+    k8sInCluster: true
+    catalogSource: "configmap"
+    # Base domain used to construct Route hostnames for Helm-based agent
+    # deployments (e.g. OpenClaw) — required whenever the catalog offers a
+    # Helm-type agent. Override per cluster (e.g. --set backend.env.routeBaseDomain=...).
+    routeBaseDomain: ""
+    # Path to the `helm` CLI inside the backend container; only needs
+    # overriding if it's not on PATH in the built image.
+    helmBinary: "helm"
+    # Directory containing per-agent Helm charts (helm/agents/<name> in this
+    # repo). Leave blank while the backend image still contains a full repo
+    # checkout; once it's built via S2I from just `backend/`
+    # (openshift/backend-buildconfig.yaml), set this to wherever the chart
+    # is baked into the image or mounted — see `openclawChart` below, which
+    # overrides this automatically when enabled.
+    agentChartsDir: ""
+    # Email domain used to derive OpenClaw's oauth2-proxy `allowedEmails`
+    # entry for the deploying user (`{username}@openclawEmailDomain`). Must
+    # match the email domain of users in the Keycloak realm backing OpenClaw
+    # SSO — override per cluster (e.g. --set backend.env.openclawEmailDomain=...).
+    openclawEmailDomain: "openclaw.local"
+    # Secret for the shared `openclaw-proxy` Keycloak client every OpenClaw
+    # instance's oauth2-proxy authenticates as. Supplied via
+    # --set backend.env.openclawClientSecret=... — must match
+    # helm/keycloak's realm.openclawClient.clientSecret exactly. Never
+    # committed to git.
+    openclawClientSecret: ""
+    # In-cluster URL of the MLflow tracing proxy deployed by this same
+    # chart (see the `mlflow` section below and helm/templates/mlflow/
+    # README.md) — NOT an MLflow server itself, just a header-injecting
+    # relay in front of this cluster's existing RHOAI-managed MLflow.
+    # Pre-populated so every OpenClaw agent is traced by default; blank
+    # disables tracing cluster-wide. The namespace here assumes the
+    # default project name — override per cluster (e.g. --set
+    # backend.env.mlflowTrackingUri=http://mlflow.<project>.svc.cluster.local:5000).
+    mlflowTrackingUri: "http://mlflow.agent-marketplace.svc.cluster.local:5000"
+    # Internal-registry path of the custom OpenClaw image (MLflow tracing
+    # plugin pre-baked — see openshift/openclaw.Dockerfile), built by
+    # openshift/openclaw-buildconfig.yaml. Blank falls back to the OpenClaw
+    # sub-chart's own default (the raw upstream image, no pre-built
+    # plugin — every agent then pays the full npm-install-at-startup cost).
+    # Same default-project-name assumption as mlflowTrackingUri above —
+    # override per cluster (e.g. --set backend.env.openclawImage=image-registry.openshift-image-registry.svc:5000/<project>/agent-marketplace-openclaw:latest).
+    openclawImage: "image-registry.openshift-image-registry.svc:5000/agent-marketplace/agent-marketplace-openclaw:latest"
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  # Since the backend S2I image only contains `backend/` (contextDir in
+  # openshift/backend-buildconfig.yaml), it has no access to the per-agent
+  # Helm charts in this repo's `helm/agents/`. Instead, an init container
+  # extracts a packaged chart (a `helm package` .tgz, stored as a ConfigMap
+  # by openshift/deploy.sh) into an emptyDir the main container reads from
+  # via AGENT_CHARTS_DIR — overriding backend.env.agentChartsDir above.
+  # Disable if this cluster's backend doesn't need OpenClaw auto-deploy.
+  openclawChart:
+    enabled: true
+    configMapName: "openclaw-chart"
+    configMapKey: "chart.tgz"
+    mountPath: "/opt/app-root/charts/agents"
+
+  serviceAccount:
+    create: true
+    name: ""
+
+  rbac:
+    # ClusterRole granting the backend's ServiceAccount permission to manage
+    # Deployments/Services/Routes/Namespaces across user namespaces (PRD 4.1).
+    clusterRoleName: "agent-marketplace-orchestrator"
+
+# ------------------------------------------------------------------------------
+# MLflow — traces every auto-deployed OpenClaw agent's prompts/responses (see
+# helm/openclaw values.mlflow + backend.env.mlflowTrackingUri below).
+# Never runs an MLflow server: this cluster already ships one via the RHOAI
+# MLflow Operator (mlflow.redhat-ods-applications.svc). Instead this deploys
+# a tiny reverse proxy that injects the `x-mlflow-workspace` + Authorization
+# headers RHOAI's multi-tenant MLflow requires — headers the OpenClaw npm
+# plugin's client library has a confirmed upstream bug never sending
+# (https://github.com/mlflow/mlflow/issues/23898). See
+# helm/templates/mlflow/proxy-configmap.yaml. Enabled by default so tracing
+# is on for every future deployment with zero extra flags; disable
+# cluster-wide with --set mlflow.enabled=false.
+mlflow:
+  enabled: true
+  # OpenShift-provided S2I builder image, reused just for its Python
+  # runtime — the proxy script is stdlib-only (http.server + urllib), no
+  # pip install needed.
+  image: "image-registry.openshift-image-registry.svc:5000/openshift/python:3.11-ubi9"
+  # In-cluster URL of the cluster's existing RHOAI-managed MLflow instance
+  # (bare, no /mlflow suffix — the proxy adds it per-path; see
+  # proxy-configmap.yaml, OTLP trace ingestion under /v1 is unprefixed
+  # while the REST tracking API under /api is not).
+  upstreamUrl: "https://mlflow.redhat-ods-applications.svc:8443"
+  # RHOAI's MLflow workspace = the namespace OpenClaw agents actually run
+  # in (backend's OPENCLAW_NAMESPACE, see deployment_service.py) — NOT this
+  # chart's own release namespace — so every deployed agent's traces show
+  # up under the same workspace in the MLflow UI
+  # (.../mlflow/#/?workspace=agents). Must match OPENCLAW_NAMESPACE exactly.
+  workspace: "agents"
+
+# ------------------------------------------------------------------------------
+# Branding — dynamic logo/title injection per PRD section 2.4.
+branding:
+  appTitle: "Agent Marketplace"
+  appLogoUrl: "/logo.svg"
+
+# ------------------------------------------------------------------------------
+# Agent catalog — external data, not code. Replace `agents` per environment/
+# demo to change what's offered, with zero code changes (docs/catalog-authoring.md).
+catalog:
+  configMapName: "agent-catalog-registry"
+  agents: |
+    agents:
+      - id: "openclaw-standard"
+        displayName: "Standard Assistant"
+        description: "Enterprise-grade data processing and analysis agent."
+        logo: "data:image/webp;base64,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"
+        labels: ["data", "analysis", "enterprise"]
+        deployment:
+          type: "helm"
+          # This playbook's helm/openclaw, published to the backend as the
+          # openclaw-chart ConfigMap -- not a remote Helm repository.
+          chartName: "openclaw"
+          chartVersion: "1.0.0"
+          autoDeploySupported: true
+        env:
+          required: ["LLM_API_KEY", "LLM_API_BASE"]
+          optional: ["LLM_MODEL_ID", "LLM_MODEL_NAME"]

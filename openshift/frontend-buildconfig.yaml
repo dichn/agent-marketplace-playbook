@@ -1,0 +1,98 @@
+# OpenShift Template for the frontend build pipeline (PRD section 4.1).
+#
+# The frontend is a static SPA (Vite/React) — its Keycloak/API/branding
+# config is baked in at *build* time, not read from runtime env vars. This
+# Template parameterizes those build-time values so the same source can be
+# rebuilt with different config per OpenShift cluster/demo.
+#
+# Usage:
+#   oc process -f openshift/frontend-buildconfig.yaml \
+#     -p KEYCLOAK_URL=https://keycloak.apps.cluster-a.example.com \
+#     -p KEYCLOAK_REALM=agent-marketplace \
+#     -p GIT_REPO_URL=https://github.com/your-org/agent-marketplace.git \
+#     | oc apply -f -
+#   oc start-build agent-marketplace-frontend --follow
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: agent-marketplace-frontend-build
+  annotations:
+    description: "Build pipeline for the Agent Marketplace frontend (S2I nodejs-20)."
+objects:
+  - apiVersion: image.openshift.io/v1
+    kind: ImageStream
+    metadata:
+      name: agent-marketplace-frontend
+      labels:
+        app: agent-marketplace
+
+  - apiVersion: build.openshift.io/v1
+    kind: BuildConfig
+    metadata:
+      name: agent-marketplace-frontend
+      labels:
+        app: agent-marketplace
+    spec:
+      source:
+        type: Git
+        git:
+          uri: "${GIT_REPO_URL}"
+          ref: "${GIT_REF}"
+        contextDir: frontend
+      strategy:
+        type: Source
+        sourceStrategy:
+          from:
+            kind: ImageStreamTag
+            name: "nodejs:20-ubi9"
+            namespace: openshift
+          # Build-time env — becomes process.env during `npm run build`,
+          # which Vite automatically inlines into import.meta.env for any
+          # VITE_-prefixed variable. This is how per-cluster config reaches
+          # a build artifact that has no runtime environment of its own.
+          env:
+            - name: VITE_KEYCLOAK_URL
+              value: "${KEYCLOAK_URL}"
+            - name: VITE_KEYCLOAK_REALM
+              value: "${KEYCLOAK_REALM}"
+            - name: VITE_KEYCLOAK_CLIENT_ID
+              value: "${KEYCLOAK_FRONTEND_CLIENT_ID}"
+            - name: VITE_API_BASE_URL
+              value: "${API_BASE_URL}"
+            - name: VITE_APP_TITLE
+              value: "${APP_TITLE}"
+            - name: VITE_APP_LOGO_URL
+              value: "${APP_LOGO_URL}"
+      output:
+        to:
+          kind: ImageStreamTag
+          name: "agent-marketplace-frontend:${IMAGE_TAG}"
+      # No ImageChange trigger: builds here are always started explicitly via
+      # `oc start-build --from-dir` (binary source), never automatically. An
+      # ImageChange trigger auto-fires a build the moment this BuildConfig is
+      # applied — before the output ImageStreamTag has any tags — which gets
+      # permanently stuck in "New (InvalidOutputReference)" and, under the
+      # default Serial runPolicy, blocks every subsequent build in the queue.
+      # No ConfigChange trigger either: it fires a git build on create, which
+      # fails to fetch the (often SSH) origin URL before the binary build runs.
+      # `triggers` is omitted rather than [] so `oc apply` stays "unchanged".
+
+parameters:
+  - name: GIT_REPO_URL
+    required: true
+  - name: GIT_REF
+    value: "main"
+  - name: KEYCLOAK_URL
+    required: true
+  - name: KEYCLOAK_REALM
+    value: "agent-marketplace"
+  - name: KEYCLOAK_FRONTEND_CLIENT_ID
+    value: "agent-marketplace-frontend"
+  - name: API_BASE_URL
+    value: "/api"
+  - name: APP_TITLE
+    value: "Agent Marketplace"
+  - name: APP_LOGO_URL
+    value: "/logo.svg"
+  - name: IMAGE_TAG
+    value: "latest"

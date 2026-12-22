@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: {{ .Release.Name }}
+data:
+  openclaw.json: |
+    {
+      "gateway": {
+        "mode": "local",
+        "bind": "lan",
+        "port": 18789,
+        "controlUi": {
+          "enabled": true,
+          "allowedOrigins": [
+            "https://{{ include "openclaw.openclawHost" . }}"
+          ],
+          "dangerouslyDisableDeviceAuth": true,
+          "allowInsecureAuth": true,
+          "dangerouslyAllowHostHeaderOriginFallback": true
+        },
+        "trustedProxies": ["127.0.0.1/32"],
+        "auth": {
+          "mode": "trusted-proxy",
+          "trustedProxy": {
+            "userHeader": "x-forwarded-preferred-username",
+            "allowLoopback": true,
+            "allowUsers": {{ include "openclaw.allowedUsers" . }}
+          }
+        }
+      },
+      "update": {
+        "checkOnStart": false
+      },
+      {{- if .Values.openclaw.agents }}
+      "agents": {
+        "list": {{ prepend .Values.openclaw.agents (dict "id" "main" "default" true) | toJson }}
+      },
+      {{- end }}
+      {{- if .Values.openclaw.agentToAgent }}
+      {{- $agentIds := list "main" }}
+      {{- range .Values.openclaw.agents }}
+      {{- $agentIds = append $agentIds .id }}
+      {{- end }}
+      "tools": {
+        "agentToAgent": {
+          "enabled": true,
+          "allow": {{ $agentIds | toJson }}
+        },
+        "sessions": {
+          "visibility": "all"
+        }
+      },
+      {{- end }}
+      "models": {
+        "providers": {
+          "maas": {
+            "baseUrl": {{ .Values.llm.apiBase | quote }},
+            "apiKey": {{ .Values.llm.apiKey | quote }},
+            "models": {{ .Values.llm.models | toJson }}
+          }
+        }
+      }
+      {{- if .Values.mlflow.enabled }},
+      "plugins": {
+        "load": {
+          "paths": ["/home/node/.openclaw/mlflow-plugin-src"]
+        },
+        "entries": {
+          "mlflow-openclaw": {
+            "enabled": true,
+            "hooks": {
+              "allowConversationAccess": true
+            }
+          }
+        }
+      }
+      {{- end }}
+    }

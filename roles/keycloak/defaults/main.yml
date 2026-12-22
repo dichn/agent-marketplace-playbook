@@ -1,0 +1,9 @@
+---
+keycloak_chart: "{{ playbook_dir }}/../helm/keycloak"
+keycloak_release: keycloak
+keycloak_project: "{{ preflight_project }}"
+# Realm users seeded on first import. Passwords are never set here: each one
+# is generated into .secrets/<cluster>/user_<username>_password.
+keycloak_realm_users:
+  - {username: alice, email: alice@openclaw.local, firstName: Alice, lastName: User, isAdmin: false}
+  - {username: bob, email: bob@openclaw.local, firstName: Bob, lastName: User, isAdmin: false}

@@ -1,0 +1,12 @@
+---
+argument_specs:
+  main:
+    short_description: Make the kata RuntimeClass available
+    options:
+      kata_instance_type: {type: str, default: c5n.metal, description: Bare-metal EC2 type for the kata MachineSet.}
+      kata_volume_size: {type: int, default: 500, description: Root volume size (GiB).}
+      kata_node_label: {type: str, default: feature.node.kubernetes.io/runtime.kata=true, description: Label marking kata-eligible nodes.}
+      kata_operator_namespace: {type: str, default: openshift-sandboxed-containers-operator, description: Operator namespace.}
+      kata_operator_channel: {type: str, default: stable, description: OLM channel.}
+      kata_node_retries: {type: int, default: 90, description: Node wait retries.}
+      kata_node_delay: {type: int, default: 20, description: Seconds between node wait retries.}

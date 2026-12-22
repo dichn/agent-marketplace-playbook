@@ -1,0 +1,86 @@
+# Sample Agent Catalog — used for local development (CATALOG_SOURCE=local).
+#
+# In production this same shape is stored in the `agent-catalog-registry`
+# ConfigMap (see helm/templates/backend/catalog-configmap.yaml). Swap this
+# file's contents to change which agents a given deployment/demo offers —
+# no code changes required. See docs/catalog-authoring.md.
+
+agents:
+  - id: "openclaw-standard"
+    displayName: "Standard Assistant"
+    description: "Enterprise-grade data processing and analysis agent."
+    logo: &openclawLogo "data:image/webp;base64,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"
+    labels: ["data", "analysis", "enterprise"]
+    deployment:
+      type: "helm"
+      # Local chart shipped in this repo (helm/openclaw), not a remote
+      # Helm repository — the backend resolves it by chartName + relative path.
+      chartName: "openclaw"
+      chartVersion: "1.0.0"
+      autoDeploySupported: true
+    env:
+      required: ["LLM_API_KEY", "LLM_API_BASE"]
+      optional: ["LLM_MODEL_ID", "LLM_MODEL_NAME"]
+
+  - id: "openclaw-marketing"
+    displayName: "Marketing Assistant"
+    description: "OpenClaw pre-loaded with a ClawHub SEO/content-writing skill for marketing teams."
+    logo: *openclawLogo
+    labels: ["marketing", "seo", "content"]
+    deployment:
+      type: "helm"
+      chartName: "openclaw"
+      chartVersion: "1.0.0"
+      autoDeploySupported: true
+    env:
+      required: ["LLM_API_KEY", "LLM_API_BASE"]
+      optional: ["LLM_MODEL_ID", "LLM_MODEL_NAME"]
+    # ClawHub skill (https://clawhub.ai/) pre-installed onto the PVC before
+    # first start — see the install-skills init container in
+    # helm/openclaw/templates/openclaw-deployment.yaml.
+    skills: ["@ivangdavila/seo"]
+
+  - id: "openclaw-hr"
+    displayName: "HR Assistant"
+    description: "OpenClaw pre-loaded with a ClawHub HR/employee-lifecycle skill for HR teams."
+    logo: *openclawLogo
+    labels: ["hr", "employee", "lifecycle"]
+    deployment:
+      type: "helm"
+      chartName: "openclaw"
+      chartVersion: "1.0.0"
+      autoDeploySupported: true
+    env:
+      required: ["LLM_API_KEY", "LLM_API_BASE"]
+      optional: ["LLM_MODEL_ID", "LLM_MODEL_NAME"]
+    # ClawHub skill (https://clawhub.ai/) pre-installed onto the PVC before
+    # first start — see the install-skills init container in
+    # helm/openclaw/templates/openclaw-deployment.yaml.
+    skills: ["@agenticio/hr"]
+
+  - id: "crewai-researcher"
+    displayName: "CrewAI Research Assistant"
+    description: "Multi-agent researcher for web and document summarization."
+    logo: "data:image/svg+xml;base64,PHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBmaWxsPSIjZmZmZmZmIj48dGl0bGU+Q3Jld0FJPC90aXRsZT48cGF0aCBkPSJNMTIuNDgyLjE4QzcuMTYxIDEuMzE5IDEuNDc4IDkuMDY5IDEuNDI2IDE1LjM3MmMtLjA1MSA1LjUyNyAzLjEgOC42OCA4LjY4IDguNjI3IDYuNzE2LS4wNSAxNC4yNTktNi44NyAxMi4wOS0xMC45LS42NzItMS4yOTItMS4zOTYtMS4zNDQtMi42ODctLjIwNy0xLjYwMiAxLjM5NS0xLjY1NC4zMS0uMjA3LTIuODkzIDEuNzU3LTMuOTggMS43MDUtNS4zMjItLjMxLTcuNTQ0QzE3LjAzLjM4OCAxNC45NjItLjM4OCAxMi40ODIuMTgxWm01LjMyMiAyLjA2OGMyLjI3MyAyLjAxNSAyLjM3NiA0LjIzNi40NjUgOC40Mi0xLjM5NSAzLjEtMi4xNyAzLjUxNS0zLjgyNCAxLjg2LTEuMjQtMS4yNC0xLjM0My0zLjQ2LS4yNTgtNi4wNDQgMS4xMzctMi42MzUuOTgyLTMuMS0uNTY4LTEuNjUzLTMuNzIgMy4zNTgtNi40NTggOS43NjUtNS40MjQgMTIuNTAzLjQ2NCAxLjE4OS44MjUgMS4zOTUgMi43MzcgMS4zOTUgMi43OSAwIDYuMzAzLTEuNzA1IDcuOTU3LTMuOTI2IDEuNzU2LTIuMjc0IDIuNzktMi4yNzQgMi43OS0uMDUyIDAgMy44NzUtNi40NTkgOC42MjctMTEuNjI1IDguNjI3LTYuMjUxIDAtOS4zNTEtNC43NTItNy40OTEtMTEuNDcuODc4LTIuOTk1IDQuNDQzLTcuOTA0IDcuMDc3LTkuNjYgMy4yNTUtMi4xNyA1LjY4NC0yLjE3IDguMTY0IDB6Ii8+PC9zdmc+Cg=="
+    labels: ["research", "automation"]
+    deployment:
+      type: "helm"
+      chartRepository: "https://charts.example.com/agents"
+      chartName: "research-agent"
+      chartVersion: "0.8.5"
+    env:
+      required: ["OPENAI_API_KEY"]
+      optional: ["SEARCH_ENGINE_ID"]
+
+  - id: "langchain-support-bot"
+    displayName: "Support Bot"
+    description: "Customer support agent built on LangChain with RAG over your knowledge base."
+    logo: "data:image/svg+xml;base64,PHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBmaWxsPSIjZmZmZmZmIj48dGl0bGU+TGFuZ0NoYWluPC90aXRsZT48cGF0aCBkPSJNMTMuNzk2IDBhNi45MyA2LjkzIDAgMCAwLTQuOTEgMi4wMTlMNS40NTEgNS40NTVsMy4yNzMgMy4yNyAzLjQzMi0zLjQzMmEyLjI4NCAyLjI4NCAwIDAgMSAzLjI3NyAwIDIuMjggMi4yOCAwIDAgMSAwIDMuMjc1TDEyIDEyLjAwMWwzLjI3MyAzLjI3MyAzLjQzMy0zLjQzNWMyLjY5Mi0yLjY5MiAyLjY5Mi03LjEyNyAwLTkuODJBNi45MiA2LjkyIDAgMCAwIDEzLjc5NiAwbS01LjA3IDguNzI4LTMuNDMzIDMuNDM0Yy0yLjY5MiAyLjY5My0yLjY5MiA3LjEyNiAwIDkuODE5QTYuOTIgNi45MiAwIDAgMCAxMC4yMDMgMjRhNi45MyA2LjkzIDAgMCAwIDQuOTExLTIuMDJsMy40MzItMy40MzItMy4yNzEtMy4yNzItMy40MzMgMy40MzNhMi4yODQgMi4yODQgMCAwIDEtMy4yNzcgMCAyLjI4IDIuMjggMCAwIDEgMC0zLjI3NkwxMiAxMnoiLz48L3N2Zz4K"
+    labels: ["support", "rag", "langchain"]
+    deployment:
+      type: "k8s"
+      image: "quay.io/example/langchain-support-bot:1.0.0"
+      port: 8080
+    env:
+      required: ["MODEL_API_KEY", "KNOWLEDGE_BASE_URL"]
+      optional: ["MAX_TOKENS", "TEMPERATURE"]

@@ -1,0 +1,24 @@
+---
+argument_specs:
+  main:
+    short_description: Deploy one standalone OpenClaw release
+    options:
+      openclaw_llm_api_base: {type: str, required: true, description: OpenAI-compatible base URL (usually ends in /v1).}
+      openclaw_llm_api_key: {type: str, required: true, no_log: true, description: API key for the LLM endpoint.}
+      openclaw_llm_models: {type: list, elements: dict, required: true, description: "Models, e.g. [{id: m, name: m, api: openai-completions}]."}
+      openclaw_chart: {type: path, default: "<repo>/helm/openclaw", description: Chart path.}
+      openclaw_user: {type: str, default: alice, description: Keycloak realm user this instance is for.}
+      openclaw_release: {type: str, default: "openclaw-{{ openclaw_user }}", description: Helm release name.}
+      openclaw_namespace: {type: str, default: agents, description: Target namespace (created if missing).}
+      openclaw_email_domain: {type: str, default: openclaw.local, description: Email domain of realm users.}
+      openclaw_keycloak_url: {type: str, default: "{{ preflight_keycloak_url }}", description: Keycloak base URL.}
+      openclaw_keycloak_realm: {type: str, default: agent-marketplace, description: Keycloak realm.}
+      openclaw_client_secret: {type: str, no_log: true, default: "{{ preflight_openclaw_client_secret }}", description: openclaw-proxy client secret.}
+      openclaw_storage_size: {type: str, default: 10Gi, description: PVC size.}
+      openclaw_skills: {type: list, elements: str, default: [], description: ClawHub skill slugs to pre-install.}
+      openclaw_marketplace_visible: {type: bool, default: true, description: Label the release so it shows on the owner's marketplace Deployments page.}
+      openclaw_agent_id: {type: str, default: openclaw-standard, description: Catalog entry id recorded on the release.}
+      openclaw_agent_display_name: {type: str, default: Standard Assistant, description: Agent type shown on the Deployments page.}
+      openclaw_extra_agents: {type: list, elements: dict, default: [], description: "Extra OpenClaw agents.list entries (id required) next to main."}
+      openclaw_agent_to_agent: {type: bool, default: false, description: Let main and the extra agents message each other.}
+      openclaw_runtime_class_name: {type: str, default: "kata if kata_enabled else ''", description: Pod runtimeClassName.}

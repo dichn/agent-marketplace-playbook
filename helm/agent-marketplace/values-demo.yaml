@@ -1,0 +1,39 @@
+# ==============================================================================
+# Example per-cluster override file for a lightweight demo deployment.
+#
+# Usage:
+#   helm install agent-marketplace ./helm -f helm/values-demo.yaml \
+#     --set global.keycloak.url=https://keycloak.<your-cluster-domain> \
+#     --set frontend.route.host=agent-marketplace.<your-cluster-domain>
+#
+# Copy this file to values-<your-cluster-name>.yaml and fill in the real
+# values for that cluster. Never commit real secrets — pass
+# `backend.env.keycloakClientSecret` via `--set` or `--set-file` instead.
+# ==============================================================================
+
+global:
+  keycloak:
+    url: "https://keycloak-demo.apps.example-cluster.com"
+    realm: "agent-marketplace"
+
+frontend:
+  replicaCount: 1
+  route:
+    enabled: true
+    host: "" # let OpenShift assign a *.apps.<cluster> hostname
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 100m, memory: 128Mi }
+
+backend:
+  replicaCount: 1
+  env:
+    appEnv: "production"
+    catalogSource: "configmap"
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 200m, memory: 256Mi }
+
+branding:
+  appTitle: "Agent Marketplace (Demo)"
+  appLogoUrl: "/logo.svg"

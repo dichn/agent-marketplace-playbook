@@ -1,0 +1,16 @@
+---
+# Standalone OpenClaw, no marketplace. Reuses (or deploys) the playbook's
+# Keycloak; to use another one, set openclaw_deploy_keycloak=false plus
+# openclaw_keycloak_url/openclaw_keycloak_realm/openclaw_client_secret.
+- name: Deploy a standalone OpenClaw instance
+  hosts: localhost
+  gather_facts: false
+  vars:
+    openclaw_deploy_keycloak: true
+  roles:
+    - role: preflight
+    - role: kata
+      when: kata_enabled | bool
+    - role: keycloak
+      when: openclaw_deploy_keycloak | bool
+    - role: openclaw

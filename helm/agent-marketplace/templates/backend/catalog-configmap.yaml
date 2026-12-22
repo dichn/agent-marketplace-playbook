@@ -1,0 +1,12 @@
+# The agent catalog as external, swappable data (PRD section 3.2). Replace
+# `catalog.agents` in your cluster-specific values file to offer a different
+# set of agents — no image rebuild or code change required.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.catalog.configMapName }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+data:
+  catalog.yaml: |
+{{ .Values.catalog.agents | indent 4 }}

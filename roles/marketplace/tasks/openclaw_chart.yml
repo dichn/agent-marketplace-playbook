@@ -1,0 +1,76 @@
+---
+- name: Create a chart staging dir
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: -openclaw-chart
+  register: _marketplace_chart_tmp
+  changed_when: false  # local scratch only
+
+- name: Package and publish the chart
+  block:
+    - name: Copy the OpenClaw chart
+      ansible.builtin.copy:
+        src: "{{ marketplace_openclaw_chart }}/"
+        dest: "{{ _marketplace_chart_tmp.path }}/openclaw/"
+        mode: preserve
+      changed_when: false
+
+    - name: Set the agents' default runtimeClassName
+      ansible.builtin.replace:
+        path: "{{ _marketplace_chart_tmp.path }}/openclaw/values.yaml"
+        regexp: '^  runtimeClassName: ""$'
+        replace: '  runtimeClassName: "{{ marketplace_openclaw_runtime_class }}"'
+
+    # helm package output isn't byte-stable, so compare a checksum of the
+    # chart sources instead, to keep re-runs from restarting the backend.
+    - name: Checksum the chart sources
+      ansible.builtin.shell: |
+        set -o pipefail
+        cd {{ _marketplace_chart_tmp.path }}/openclaw && find . -type f | LC_ALL=C sort | xargs cksum | cksum
+      args:
+        executable: /bin/bash
+      register: _marketplace_chart_sum
+      changed_when: false
+
+    - name: Look up the current openclaw-chart ConfigMap
+      kubernetes.core.k8s_info:
+        kind: ConfigMap
+        namespace: "{{ marketplace_project_name }}"
+        name: openclaw-chart
+      register: _marketplace_chart_existing
+
+    - name: Package the chart
+      ansible.builtin.command: helm package {{ _marketplace_chart_tmp.path }}/openclaw -d {{ _marketplace_chart_tmp.path }}
+      register: _marketplace_chart_pkg
+      changed_when: false
+
+    - name: Read the chart archive
+      ansible.builtin.slurp:
+        src: "{{ _marketplace_chart_pkg.stdout | regex_search('\\S+\\.tgz') }}"
+      register: _marketplace_chart_tgz
+
+    - name: Apply the openclaw-chart ConfigMap
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: openclaw-chart
+            namespace: "{{ marketplace_project_name }}"
+            annotations:
+              agent-marketplace-playbook/chart-checksum: "{{ _marketplace_chart_sum.stdout }}"
+          binaryData:
+            chart.tgz: "{{ _marketplace_chart_tgz.content }}"
+      when: _current_sum != _marketplace_chart_sum.stdout
+      vars:
+        _current_sum: >-
+          {{ _marketplace_chart_existing.resources | map(attribute='metadata.annotations', default={})
+             | map(attribute='agent-marketplace-playbook/chart-checksum', default='') | first | default('') }}
+      register: _marketplace_chart_cm
+
+  always:
+    - name: Remove the chart staging dir
+      ansible.builtin.file:
+        path: "{{ _marketplace_chart_tmp.path }}"
+        state: absent
+      changed_when: false

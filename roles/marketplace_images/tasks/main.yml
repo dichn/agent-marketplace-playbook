@@ -1,0 +1,34 @@
+---
+- name: Check the agent-marketplace checkout
+  ansible.builtin.stat:
+    path: "{{ marketplace_images_src_dir }}/{{ item }}"
+  loop: [backend, frontend]
+  register: _marketplace_images_src
+
+- name: Fail if backend/ or frontend/ is missing
+  ansible.builtin.assert:
+    that: _marketplace_images_src.results | map(attribute='stat.isdir', default=false) | min
+    fail_msg: "{{ marketplace_images_src_dir }} has no backend/ + frontend/ -- set agent_marketplace_src_dir."
+    quiet: true
+
+# Only fills the templates' required GIT_REPO_URL parameter: binary builds
+# upload local source and ignore the git source.
+- name: Read the checkout's origin URL  # noqa: command-instead-of-module
+  ansible.builtin.command: git -C {{ marketplace_images_src_dir }} remote get-url origin
+  register: _marketplace_images_git
+  changed_when: false
+  failed_when: false
+
+- name: Build each image
+  ansible.builtin.include_tasks: build.yml
+  loop:
+    - name: backend
+      params: {}
+    - name: frontend
+      params:
+        KEYCLOAK_URL: "{{ preflight_keycloak_url }}"
+        KEYCLOAK_REALM: "{{ preflight_keycloak_realm }}"
+        API_BASE_URL: "https://{{ preflight_backend_host }}/api"
+  loop_control:
+    loop_var: marketplace_images_component
+    label: "{{ marketplace_images_component.name }}"

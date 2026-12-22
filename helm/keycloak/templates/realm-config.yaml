@@ -1,0 +1,153 @@
+# Single realm backing both marketplace SSO and per-user OpenClaw SSO.
+# Merges what used to be two separate definitions:
+#   - a standalone `openclaw` realm (openclaw-proxy client +
+#     marketplace clients, no RBAC roles)
+#   - agent-marketplace's own keycloak/realm-export.json (agent-marketplace
+#     realm with RBAC roles, no openclaw-proxy client)
+#
+# `browserSecurityHeaders.contentSecurityPolicy` below widens the default
+# `frame-ancestors 'self'` — without this, the marketplace frontend's hidden
+# silent-check-sso iframe (a different origin) is blocked by the browser
+# before it ever loads, so `keycloak.init({onLoad:'check-sso'})` hangs
+# forever waiting for a postMessage reply that can never arrive.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm-config
+  namespace: {{ .Release.Namespace }}
+data:
+  agent-marketplace-realm.json: |
+    {
+      "realm": {{ .Values.realm.name | quote }},
+      "enabled": true,
+      "displayName": {{ .Values.realm.displayName | quote }},
+      "sslRequired": "external",
+      "registrationAllowed": false,
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "resetPasswordAllowed": true,
+      "editUsernameAllowed": false,
+      "bruteForceProtected": true,
+      "accessTokenLifespan": 300,
+      "browserSecurityHeaders": {
+        "contentSecurityPolicy": "frame-src 'self'; frame-ancestors 'self' https://*.{{ include "keycloak.appsDomain" . }}; object-src 'none';",
+        "xContentTypeOptions": "nosniff",
+        "xRobotsTag": "none",
+        "xFrameOptions": "SAMEORIGIN",
+        "xXSSProtection": "1; mode=block",
+        "strictTransportSecurity": "max-age=31536000; includeSubDomains"
+      },
+      "ssoSessionIdleTimeout": 1800,
+      "ssoSessionMaxLifespan": 36000,
+      "roles": {
+        "realm": [
+          {{- range $i, $role := .Values.realm.roles }}
+          {{- if $i }},{{ end }}
+          { "name": {{ $role.name | quote }}, "description": {{ $role.description | quote }} }
+          {{- end }}
+        ]
+      },
+      "clients": [
+        {
+          "clientId": {{ .Values.realm.openclawClient.clientId | quote }},
+          "name": "OpenClaw OAuth2 Proxy",
+          "enabled": true,
+          "clientAuthenticatorType": "client-secret",
+          "secret": {{ include "keycloak.openclawClientSecret" . | quote }},
+          "redirectUris": [
+            {{- range $i, $user := .Values.realm.users }}
+            "https://openclaw-{{ $user.username }}-{{ $.Values.realm.openclawClient.namespace }}.{{ include "keycloak.appsDomain" $ }}/oauth2/callback",
+            {{- end }}
+            "https://openclaw-*",
+            "http://localhost:4180/oauth2/callback"
+          ],
+          "webOrigins": ["*"],
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "publicClient": false,
+          "protocol": "openid-connect",
+          "attributes": {
+            "post.logout.redirect.uris": "+"
+          },
+          "defaultClientScopes": [
+            "email",
+            "profile",
+            "roles",
+            "web-origins",
+            "basic"
+          ],
+          "protocolMappers": [
+            {
+              "name": "audience-mapper",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "config": {
+                "included.client.audience": {{ .Values.realm.openclawClient.clientId | quote }},
+                "id.token.claim": "true",
+                "access.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": {{ .Values.realm.marketplace.frontendClientId | quote }},
+          "name": "Agent Marketplace Frontend",
+          "enabled": true,
+          "publicClient": true,
+          "protocol": "openid-connect",
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "attributes": {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "+"
+          },
+          "redirectUris": [
+            "http://localhost:3000/*"
+            {{- if .Values.realm.marketplace.frontendHost }},
+            "https://{{ .Values.realm.marketplace.frontendHost }}/*"
+            {{- end }}
+          ],
+          "webOrigins": [
+            "http://localhost:3000",
+            "+"
+          ]
+        },
+        {
+          "clientId": {{ .Values.realm.marketplace.backendClientId | quote }},
+          "name": "Agent Marketplace Backend",
+          "enabled": true,
+          "publicClient": false,
+          "protocol": "openid-connect",
+          "standardFlowEnabled": false,
+          "serviceAccountsEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "secret": {{ include "keycloak.backendClientSecret" . | quote }},
+          "attributes": {
+            "standard.token.exchange.enabled": "true"
+          }
+        }
+      ],
+      "users": [
+        {{- range $i, $user := .Values.realm.users }}
+        {{- if $i }},{{ end }}
+        {
+          "username": {{ $user.username | quote }},
+          "enabled": true,
+          "email": {{ $user.email | quote }},
+          "emailVerified": true,
+          "firstName": {{ $user.firstName | quote }},
+          "lastName": {{ $user.lastName | quote }},
+          "credentials": [
+            {
+              "type": "password",
+              "value": {{ required (printf "realm.users[%d].password is required" $i) $user.password | quote }},
+              "temporary": false
+            }
+          ],
+          "realmRoles": [
+            "agent-marketplace-user"{{ if $user.isAdmin }}, "agent-marketplace-admin"{{ end }}
+          ]
+        }
+        {{- end }}
+      ]
+    }

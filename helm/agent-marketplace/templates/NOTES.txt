@@ -1,0 +1,18 @@
+Agent Marketplace has been deployed to namespace "{{ .Release.Namespace }}".
+
+{{- if .Values.frontend.route.enabled }}
+Frontend URL:
+{{- if .Values.frontend.route.host }}
+  https://{{ .Values.frontend.route.host }}
+{{- else }}
+  Run `oc get route {{ include "agent-marketplace.frontend.fullname" . }} -n {{ .Release.Namespace }}` to see the assigned hostname.
+{{- end }}
+{{- end }}
+
+Backend health check:
+  oc exec deploy/{{ include "agent-marketplace.backend.fullname" . }} -n {{ .Release.Namespace }} -- curl -s localhost:{{ .Values.backend.service.port }}/healthz
+
+Next steps:
+  1. Confirm Keycloak realm "{{ .Values.global.keycloak.realm }}" at {{ .Values.global.keycloak.url }} has clients for both frontend and backend.
+  2. Review the agent catalog: oc get configmap {{ .Values.catalog.configMapName }} -n {{ .Release.Namespace }} -o yaml
+  3. See docs/new-cluster-checklist.md for the full multi-cluster demo checklist.

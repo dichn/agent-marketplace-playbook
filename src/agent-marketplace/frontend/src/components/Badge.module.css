@@ -1,0 +1,74 @@
+.tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-size-xs);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.statusRunning {
+  background: rgba(34, 197, 94, 0.12);
+  color: var(--color-success);
+}
+.statusRunning .statusDot {
+  background: var(--color-success);
+}
+
+.statusStopped {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-text-secondary);
+}
+.statusStopped .statusDot {
+  background: var(--color-text-muted);
+}
+
+.statusError {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--color-error);
+}
+.statusError .statusDot {
+  background: var(--color-error);
+}
+
+.statusPending {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--color-warning);
+}
+.statusPending .statusDot {
+  background: var(--color-warning);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.statusUnknown {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-text-muted);
+}
+.statusUnknown .statusDot {
+  background: var(--color-text-muted);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}

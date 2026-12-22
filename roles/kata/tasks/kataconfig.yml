@@ -1,0 +1,29 @@
+---
+- name: Apply the KataConfig
+  kubernetes.core.k8s:
+    definition:
+      - apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: osc-feature-gates
+          namespace: "{{ kata_operator_namespace }}"
+        data:
+          deploymentMode: DaemonSet
+      - apiVersion: kataconfiguration.openshift.io/v1
+        kind: KataConfig
+        metadata:
+          name: kataconfig
+        spec:
+          checkNodeEligibility: true
+          enablePeerPods: false
+          logLevel: info
+
+- name: Wait for the kata RuntimeClass (installs kata on eligible nodes)
+  kubernetes.core.k8s_info:
+    api_version: node.k8s.io/v1
+    kind: RuntimeClass
+    name: kata
+  register: _kata_runtimeclass
+  until: _kata_runtimeclass.resources | length > 0
+  retries: 60
+  delay: 15

@@ -1,0 +1,72 @@
+---
+- name: Look for an existing kata-eligible node
+  kubernetes.core.k8s_info:
+    kind: Node
+    label_selectors: ["{{ kata_node_label }}"]
+  register: _kata_nodes
+
+- name: Create the kata MachineSet ({{ kata_instance_type }})
+  when: _kata_nodes.resources | length == 0
+  block:
+    - name: Read the cluster infrastructure name
+      kubernetes.core.k8s_info:
+        api_version: config.openshift.io/v1
+        kind: Infrastructure
+        name: cluster
+      register: _kata_infra
+
+    - name: List MachineSets
+      kubernetes.core.k8s_info:
+        api_version: machine.openshift.io/v1beta1
+        kind: MachineSet
+        namespace: openshift-machine-api
+      register: _kata_machinesets
+
+    - name: Fail unless a worker MachineSet exists to clone
+      ansible.builtin.assert:
+        that: _kata_machinesets.resources | selectattr('metadata.name', 'match', _infra_id ~ '-worker-') | list | length > 0
+        fail_msg: No MachineSet named {{ _infra_id }}-worker-* in openshift-machine-api to clone.
+        quiet: true
+      vars:
+        _infra_id: "{{ _kata_infra.resources[0].status.infrastructureName }}"
+
+    # Clone an existing worker MachineSet so the new one reuses its proven
+    # AMI/subnet/security-group/IAM config; only size and labels change.
+    - name: Build the kata MachineSet from the first worker MachineSet  # noqa: jinja[invalid]
+      ansible.builtin.set_fact:
+        _kata_machineset: >-
+          {{ {'apiVersion': _base.apiVersion, 'kind': 'MachineSet',
+              'metadata': {'name': _name, 'namespace': 'openshift-machine-api',
+                           'labels': _base.metadata.labels | combine({_ms_label: _name})},
+              'spec': _base.spec | combine({
+                  'replicas': 1,
+                  'selector': {'matchLabels': {_ms_label: _name}},
+                  'template': {'metadata': {'labels': {_ms_label: _name}},
+                               'spec': {'metadata': {'labels': {'node-role.kubernetes.io/kata-worker': '',
+                                                                'feature.node.kubernetes.io/runtime.kata': 'true'}},
+                                        'providerSpec': {'value': {'instanceType': kata_instance_type,
+                                                                   'blockDevices': _disks}}}}}, recursive=true)} }}
+      vars:
+        _infra_id: "{{ _kata_infra.resources[0].status.infrastructureName }}"
+        _workers: "{{ _kata_machinesets.resources | selectattr('metadata.name', 'match', _infra_id ~ '-worker-') | list }}"
+        _base: "{{ _workers | first }}"
+        _az: "{{ _base.spec.template.spec.providerSpec.value.placement.availabilityZone }}"
+        _name: "{{ _infra_id }}-kata-worker-{{ kata_instance_type }}-{{ _az }}"
+        _ms_label: machine.openshift.io/cluster-api-machineset
+        _base_disks: "{{ _base.spec.template.spec.providerSpec.value.blockDevices }}"
+        _disks: "{{ [_base_disks[0] | combine({'ebs': {'volumeSize': kata_volume_size}}, recursive=true)] + _base_disks[1:] }}"
+
+    - name: Apply the kata MachineSet
+      kubernetes.core.k8s:
+        definition: "{{ _kata_machineset }}"
+
+- name: Wait for a kata-eligible node to join and become Ready
+  kubernetes.core.k8s_info:
+    kind: Node
+    label_selectors: ["{{ kata_node_label }}"]
+  register: _kata_nodes
+  until: >-
+    _kata_nodes.resources | map(attribute='status.conditions') | flatten
+    | selectattr('type', 'eq', 'Ready') | selectattr('status', 'eq', 'True') | list | length > 0
+  retries: "{{ kata_node_retries }}"
+  delay: "{{ kata_node_delay }}"

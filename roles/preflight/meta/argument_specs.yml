@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Preflight checks and shared facts (preflight_*)
+    options:
+      preflight_required_binaries: {type: list, elements: str, default: [oc, helm, rsync], description: CLIs that must be on PATH.}
+      preflight_secrets_dir: {type: path, default: "<repo>/.secrets", description: "Where generated secrets are kept, one subdir per cluster."}
+      preflight_project: {type: str, default: agent-marketplace, description: Project holding Keycloak and the marketplace.}
+      preflight_release: {type: str, default: agent-marketplace, description: Marketplace Helm release name (prefixes route hosts).}
+      preflight_helm_dir: {type: path, default: "<repo>/helm", description: Directory of the local charts.}
+      preflight_keycloak_realm: {type: str, default: agent-marketplace, description: Keycloak realm name.}

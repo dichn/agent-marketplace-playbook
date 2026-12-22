@@ -1,0 +1,74 @@
+---
+- name: Check required CLIs are on PATH
+  ansible.builtin.command: which {{ item }}
+  loop: "{{ preflight_required_binaries }}"
+  changed_when: false
+
+# Doubles as the "is `oc login` done?" check: this fails with 401/403 or no
+# kubeconfig context otherwise.
+- name: Read the cluster ingress domain
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: Ingress
+    name: cluster
+  register: _preflight_ingress
+
+- name: Fail unless this is an OpenShift cluster with an ingress domain
+  ansible.builtin.assert:
+    that: _preflight_ingress.resources | length == 1
+    fail_msg: No ingresses.config.openshift.io/cluster -- run `oc login` against an OpenShift cluster first.
+    quiet: true
+
+# Route hosts are pinned (not left to OpenShift) because the frontend needs
+# the backend URL baked in at build time, before either Route exists.
+- name: Compute cluster domain and route hosts
+  ansible.builtin.set_fact:
+    preflight_cluster_domain: "{{ _apps_domain | regex_replace('^apps\\.', '') }}"
+    preflight_apps_domain: "{{ _apps_domain }}"
+    preflight_backend_host: "{{ preflight_release }}-backend-{{ preflight_project }}.{{ _apps_domain }}"
+    preflight_frontend_host: "{{ preflight_release }}-frontend-{{ preflight_project }}.{{ _apps_domain }}"
+    preflight_keycloak_url: "https://keycloak-{{ preflight_project }}.{{ _apps_domain }}"
+  vars:
+    _apps_domain: "{{ _preflight_ingress.resources[0].spec.domain }}"
+
+# kubernetes.core.helm only compares chart version + values, so edits to a
+# local chart's files would never be deployed. Each role passes its chart's
+# checksum as an (unused) value to force an upgrade when the files change.
+- name: Checksum the local charts
+  ansible.builtin.shell: |
+    set -o pipefail
+    cd {{ preflight_helm_dir }}/{{ item }} && find . -type f | LC_ALL=C sort | xargs cksum | cksum
+  args:
+    executable: /bin/bash
+  loop: [keycloak, agent-marketplace, openclaw]
+  register: _preflight_chart_sums
+  changed_when: false
+
+- name: Record chart checksums
+  ansible.builtin.set_fact:
+    preflight_chart_checksums: "{{ dict(_preflight_chart_sums.results | map(attribute='item') | zip(_sums)) }}"
+  vars:
+    _sums: "{{ _preflight_chart_sums.results | map(attribute='stdout') | list }}"
+
+- name: Create the per-cluster secrets directory
+  ansible.builtin.file:
+    path: "{{ preflight_secrets_dir }}/{{ preflight_cluster_domain }}"
+    state: directory
+    mode: "0700"
+
+# Generated on first run, read back on every later run. Never regenerate:
+# Keycloak's --import-realm is IGNORE_EXISTING, so a new client secret would
+# silently drift from what the realm already has registered.
+- name: Load or generate Keycloak client secrets
+  ansible.builtin.set_fact:
+    preflight_backend_client_secret: "{{ lookup('ansible.builtin.password', _dir ~ '/backend_client_secret', chars=['hexdigits'], length=64) | lower }}"
+    preflight_openclaw_client_secret: "{{ lookup('ansible.builtin.password', _dir ~ '/openclaw_client_secret', chars=['hexdigits'], length=64) | lower }}"
+  vars:
+    _dir: "{{ preflight_secrets_dir }}/{{ preflight_cluster_domain }}"
+  no_log: true
+
+- name: Show target
+  ansible.builtin.debug:
+    msg: >-
+      Cluster {{ preflight_cluster_domain }}, project {{ preflight_project }},
+      secrets in {{ preflight_secrets_dir | realpath }}/{{ preflight_cluster_domain }}

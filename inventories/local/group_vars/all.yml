@@ -1,0 +1,18 @@
+---
+# OpenShift project holding Keycloak + the marketplace frontend/backend.
+marketplace_project: agent-marketplace
+marketplace_release: agent-marketplace
+marketplace_image_tag: latest
+
+# App source (backend/ + frontend/) that the S2I builds upload.
+agent_marketplace_src_dir: "{{ playbook_dir }}/../src/agent-marketplace"
+
+# Opt-in: provisions a bare-metal MachineSet (real AWS cost) and the
+# Sandboxed Containers Operator, then runs every OpenClaw agent with
+# runtimeClassName=kata.
+kata_enabled: false
+
+# Standalone OpenClaw (playbooks/openclaw.yml). The LLM vars have no default:
+#   -e openclaw_llm_api_base=https://.../v1 -e openclaw_llm_api_key=...
+#   -e '{"openclaw_llm_models": [{"id": "m", "name": "m", "api": "openai-completions"}]}'
+openclaw_user: alice

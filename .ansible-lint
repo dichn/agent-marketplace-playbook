@@ -1,0 +1,10 @@
+---
+profile: production
+exclude_paths:
+  - .venv/
+  - .ansible/
+  - .git/
+  - .secrets/
+  - helm/
+  - openshift/
+  - src/

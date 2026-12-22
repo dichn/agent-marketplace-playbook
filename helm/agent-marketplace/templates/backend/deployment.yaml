@@ -1,0 +1,120 @@
+{{- $corsOrigin := "*" -}}
+{{- if .Values.frontend.route.host -}}
+{{- $corsOrigin = printf "https://%s" .Values.frontend.route.host -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-marketplace.backend.fullname" . }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+    {{- include "agent-marketplace.backend.selectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "agent-marketplace.backend.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agent-marketplace.backend.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "agent-marketplace.backend.serviceAccountName" . }}
+      {{- if .Values.backend.openclawChart.enabled }}
+      initContainers:
+        - name: extract-openclaw-chart
+          # Full UBI (not ubi-minimal) ships `tar`/`gzip` out of the box, so
+          # this needs no package install step — runs as the default
+          # non-root arbitrary UID like the main container, no elevated
+          # privileges or RBAC/SCC grants required.
+          image: registry.access.redhat.com/ubi9/ubi:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              mkdir -p {{ .Values.backend.openclawChart.mountPath }}
+              tar -xzf /chart-archive/{{ .Values.backend.openclawChart.configMapKey }} -C {{ .Values.backend.openclawChart.mountPath }}
+          volumeMounts:
+            - name: openclaw-chart-archive
+              mountPath: /chart-archive
+            - name: agent-charts
+              mountPath: {{ .Values.backend.openclawChart.mountPath }}
+      {{- end }}
+      containers:
+        - name: backend
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.backend.service.port }}
+          {{- if .Values.backend.openclawChart.enabled }}
+          volumeMounts:
+            - name: agent-charts
+              mountPath: {{ .Values.backend.openclawChart.mountPath }}
+          {{- end }}
+          env:
+            - name: APP_ENV
+              value: {{ .Values.backend.env.appEnv | quote }}
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: {{ .Values.backend.service.port | quote }}
+            - name: CORS_ORIGINS
+              value: {{ $corsOrigin | quote }}
+            - name: KEYCLOAK_URL
+              value: {{ .Values.global.keycloak.url | quote }}
+            - name: KEYCLOAK_REALM
+              value: {{ .Values.global.keycloak.realm | quote }}
+            - name: KEYCLOAK_CLIENT_ID
+              value: {{ .Values.backend.env.keycloakClientId | quote }}
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent-marketplace.backend.fullname" . }}-secrets
+                  key: KEYCLOAK_CLIENT_SECRET
+            - name: K8S_IN_CLUSTER
+              value: {{ .Values.backend.env.k8sInCluster | quote }}
+            - name: K8S_NAMESPACE_PREFIX
+              value: {{ .Values.global.namespacePrefix | quote }}
+            - name: CATALOG_SOURCE
+              value: {{ .Values.backend.env.catalogSource | quote }}
+            - name: CATALOG_CONFIGMAP_NAME
+              value: {{ .Values.catalog.configMapName | quote }}
+            - name: CATALOG_CONFIGMAP_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: K8S_ROUTE_BASE_DOMAIN
+              value: {{ .Values.backend.env.routeBaseDomain | quote }}
+            - name: HELM_BINARY
+              value: {{ .Values.backend.env.helmBinary | quote }}
+            - name: AGENT_CHARTS_DIR
+              value: {{ if .Values.backend.openclawChart.enabled }}{{ .Values.backend.openclawChart.mountPath | quote }}{{ else }}{{ .Values.backend.env.agentChartsDir | quote }}{{ end }}
+            - name: OPENCLAW_EMAIL_DOMAIN
+              value: {{ .Values.backend.env.openclawEmailDomain | quote }}
+            - name: OPENCLAW_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent-marketplace.backend.fullname" . }}-secrets
+                  key: OPENCLAW_CLIENT_SECRET
+            - name: MLFLOW_TRACKING_URI
+              value: {{ .Values.backend.env.mlflowTrackingUri | quote }}
+            - name: OPENCLAW_IMAGE
+              value: {{ .Values.backend.env.openclawImage | quote }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.backend.service.port }}
+            initialDelaySeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.backend.service.port }}
+            initialDelaySeconds: 15
+      {{- if .Values.backend.openclawChart.enabled }}
+      volumes:
+        - name: openclaw-chart-archive
+          configMap:
+            name: {{ .Values.backend.openclawChart.configMapName }}
+        - name: agent-charts
+          emptyDir: {}
+      {{- end }}

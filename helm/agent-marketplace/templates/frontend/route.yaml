@@ -1,0 +1,23 @@
+{{- if .Values.frontend.route.enabled }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ include "agent-marketplace.frontend.fullname" . }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+    {{- include "agent-marketplace.frontend.selectorLabels" . | nindent 4 }}
+spec:
+  {{- if .Values.frontend.route.host }}
+  host: {{ .Values.frontend.route.host }}
+  {{- end }}
+  to:
+    kind: Service
+    name: {{ include "agent-marketplace.frontend.fullname" . }}
+  port:
+    targetPort: {{ .Values.frontend.service.port }}
+  {{- if .Values.frontend.route.tls }}
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  {{- end }}
+{{- end }}

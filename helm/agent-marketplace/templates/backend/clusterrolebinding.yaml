@@ -1,0 +1,14 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "agent-marketplace.backend.fullname" . }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agent-marketplace.backend.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: {{ .Values.backend.rbac.clusterRoleName }}
+  apiGroup: rbac.authorization.k8s.io

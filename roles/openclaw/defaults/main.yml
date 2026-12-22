@@ -1,0 +1,24 @@
+---
+openclaw_chart: "{{ playbook_dir }}/../helm/openclaw"
+openclaw_user: alice
+# Keycloak's openclaw-proxy client only allows redirects to
+# https://openclaw-<user>-<namespace>.apps.<domain>, so keep this shape.
+openclaw_release: openclaw-{{ openclaw_user }}
+openclaw_namespace: agents
+openclaw_email_domain: openclaw.local
+openclaw_keycloak_url: "{{ preflight_keycloak_url }}"
+openclaw_keycloak_realm: "{{ preflight_keycloak_realm }}"
+openclaw_client_secret: "{{ preflight_openclaw_client_secret }}"
+openclaw_storage_size: 10Gi
+openclaw_skills: []
+# Extra agents (OpenClaw agents.list entries) next to "main", and whether
+# they may message each other (A2A via sessions_send).
+openclaw_extra_agents: []
+openclaw_agent_to_agent: false
+# Labels the marketplace backend lists by, so this release shows up on the
+# owner's Deployments page like an auto-deployed agent (and can be stopped,
+# restarted or deleted there). Must match a catalog entry's id.
+openclaw_marketplace_visible: true
+openclaw_agent_id: openclaw-standard
+openclaw_agent_display_name: Standard Assistant
+openclaw_runtime_class_name: "{{ 'kata' if kata_enabled | default(false) | bool else '' }}"

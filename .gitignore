@@ -1,0 +1,10 @@
+.venv/
+.ansible/
+*.retry
+*.log
+__pycache__/
+# Generated client/cookie secrets, one dir per cluster -- never commit
+.secrets/
+# Private OpenClaw values files (contain LLM keys / OAuth secrets)
+*.private.yaml
+values.local.yaml

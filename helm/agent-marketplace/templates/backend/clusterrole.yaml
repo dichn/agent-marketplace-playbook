@@ -1,0 +1,35 @@
+# Grants the backend's ServiceAccount permission to orchestrate agent
+# deployments across every user namespace (PRD section 4.1). Cluster-scoped
+# because a single backend must manage resources in namespaces it doesn't
+# know about ahead of time (agent-user-<id>, created on demand).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Values.backend.rbac.clusterRoleName }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  # Secrets: needed both for agents that ship their own (e.g. OpenClaw's
+  # oauth2-proxy/LLM credentials) and because Helm 3 stores release metadata
+  # as Secrets in the target namespace — without this, `helm install` itself
+  # fails when running with this ServiceAccount, regardless of chart content.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  # PersistentVolumeClaims: needed by Helm-based agents that request storage
+  # (e.g. OpenClaw's per-user data volume).
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: ["route.openshift.io"]
+    resources: ["routes"]
+    verbs: ["get", "list", "create", "patch", "delete"]

@@ -1,0 +1,11 @@
+---
+- name: Deploy the Agent Marketplace to the current oc context
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - role: preflight
+    - role: kata
+      when: kata_enabled | bool
+    - role: keycloak
+    - role: marketplace_images
+    - role: marketplace

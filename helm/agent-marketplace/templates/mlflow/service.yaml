@@ -1,0 +1,14 @@
+{{- if .Values.mlflow.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agent-marketplace.mlflow.fullname" . }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ include "agent-marketplace.mlflow.fullname" . }}
+  ports:
+    - port: 5000
+      targetPort: 5000
+{{- end }}

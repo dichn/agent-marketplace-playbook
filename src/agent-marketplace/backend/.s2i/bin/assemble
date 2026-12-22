@@ -1,0 +1,34 @@
+#!/bin/bash
+# Custom S2I assemble script — the S2I builder execs this instead of the
+# stock python-311 assemble when it exists at `.s2i/bin/assemble` in the
+# build context (see openshift/backend-buildconfig.yaml, contextDir: backend).
+#
+# Wraps the default assemble (pip install from requirements.txt) and
+# additionally installs the `helm` CLI into the image, since the base UBI9
+# python image has no guarantee of shipping it. This is what the backend
+# shells out to at runtime for Helm-based agent deploys (e.g. OpenClaw) —
+# see app/services/deployment_service.py and app/config.py's `helm_binary`
+# setting, which defaults to plain "helm" (found via PATH) so no Helm
+# values override is needed once this script has run.
+set -eo pipefail
+
+echo "---> Running default python S2I assemble (pip install)..."
+/usr/libexec/s2i/assemble
+
+echo "---> Installing helm CLI (${HELM_VERSION:=v3.16.3})..."
+ARCH="$(uname -m)"
+case "${ARCH}" in
+  x86_64) HELM_ARCH=amd64 ;;
+  aarch64) HELM_ARCH=arm64 ;;
+  *)
+    echo "Unsupported architecture for helm install: ${ARCH}" >&2
+    exit 1
+    ;;
+esac
+
+curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${HELM_ARCH}.tar.gz" -o /tmp/helm.tar.gz
+tar -xzf /tmp/helm.tar.gz -C /tmp "linux-${HELM_ARCH}/helm"
+install -m 0755 "/tmp/linux-${HELM_ARCH}/helm" /opt/app-root/bin/helm
+rm -rf /tmp/helm.tar.gz "/tmp/linux-${HELM_ARCH}"
+
+helm version --short

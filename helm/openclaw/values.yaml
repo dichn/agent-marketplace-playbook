@@ -1,0 +1,103 @@
+# One release normally represents one user or team. All caller-specific values
+# are intentionally empty and validated by templates/_helpers.tpl. Start with
+# values.example.yaml and keep the completed file private.
+#
+# helm install openclaw-<username> ./openclaw \
+#   --set clusterDomain=<your-cluster-domain> \
+#   --set openclaw.allowedUsers[0]=<username> \
+#   --set oauth2Proxy.allowedEmails[0]=<username>@openclaw.local
+#
+# Prerequisite: Keycloak must be deployed and expose an `openclaw-proxy` OIDC
+# client before installing this chart.
+
+# REQUIRED - OpenShift cluster domain
+clusterDomain: ""
+
+namespace: agents
+
+# Keycloak backing oauth2-proxy's SSO login (see openclaw-deployment.yaml's
+# --oidc-issuer-url). It is deliberately independent of `namespace` and
+# `clusterDomain`, so the identity provider may live in another namespace.
+keycloak:
+  # REQUIRED - e.g. https://keycloak.apps.<clusterDomain>
+  url: ""
+  # REQUIRED - realm name (e.g. "openclaw")
+  realm: ""
+
+openclaw:
+  # Official upstream image, pinned to the last digest verified under
+  # OpenShift's restricted SCC (2026-08-31). Newer upstream builds need the
+  # chmod/HOME patches only the dichn/openclaw fork's image applies, and
+  # reject this chart's controlUi.dangerouslyDisableDeviceAuth config.
+  image: ghcr.io/openclaw/openclaw@sha256:2f5ce8848a1a69b3c460622e566cb9395da9fd18d7ef7b038cd8e2c4f195decf
+  storageSize: 10Gi
+  # REQUIRED - which realm user(s) this instance is for; see _helpers.tpl
+  allowedUsers: []
+  # OPTIONAL - ClawHub (https://clawhub.ai/) skill slugs to pre-install onto
+  # the PVC before the gateway's first start, via the install-skills init
+  # container (see templates/openclaw-deployment.yaml). Empty by default —
+  # e.g. the "Standard Assistant" catalog entry ships with no skills, while
+  # "Marketing Assistant" / "HR Assistant" set this to their respective
+  # ClawHub skill (see backend/catalog.yaml).
+  skills: []
+  # Extra agents in this instance, alongside the default "main" agent (kept
+  # first and default so existing sessions stay put). Each entry is an
+  # OpenClaw agents.list item, e.g.
+  #   - {id: reviewer, name: Reviewer, model: maas/<model-id>, identity: {name: Reviewer}}
+  agents: []
+  # Let the agents above message each other (sessions_send + reply-back):
+  # enables tools.agentToAgent for main + every extra agent, and widens
+  # session-tool visibility to "all" so other agents' sessions can be targeted.
+  agentToAgent: false
+  # Runtime class for the agent pod. Set to "kata" to run the agent inside a
+  # Kata Containers micro-VM (requires the OpenShift Sandboxed Containers
+  # Operator and a kata-eligible node -- see the playbook's kata role).
+  runtimeClassName: ""
+
+oauth2Proxy:
+  image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+  clientId: openclaw-proxy
+  # REQUIRED - must match the secret registered for this client in the
+  # target Keycloak realm's `openclaw-proxy` client; see _helpers.tpl.
+  clientSecret: ""
+  # REQUIRED - encrypts/signs this instance's oauth2-proxy session cookie.
+  # Generate a FRESH value per deployment (e.g. `openssl rand -base64 32`) —
+  # never reuse one across instances; see _helpers.tpl. The marketplace
+  # backend generates this automatically when auto-deploying.
+  cookieSecret: ""
+  # REQUIRED - emails allowed past oauth2-proxy; see _helpers.tpl
+  allowedEmails: []
+
+nginx:
+  image: nginxinc/nginx-unprivileged:1.27-alpine
+
+# Extra labels applied to the Deployment + Pod so external systems can
+# discover or filter instances by owner.
+# Label VALUES must be DNS-safe (no spaces) — put anything free-form (like a
+# human-readable display name) in extraAnnotations below instead.
+extraLabels: {}
+
+# Extra annotations applied to the Deployment + Pod. Unlike extraLabels,
+# annotation values may contain arbitrary characters (spaces, punctuation),
+# so this is where the marketplace backend puts the agent's display name
+# (e.g. "Marketing Assistant") — see AGENT_DISPLAY_NAME_ANNOTATION in
+# deployment_service.py.
+extraAnnotations: {}
+
+llm:
+  # REQUIRED (all three) - the marketplace backend supplies these
+  # automatically from the Deploy Wizard's LLM_API_KEY / LLM_API_BASE /
+  # LLM_MODEL_ID / LLM_MODEL_NAME fields; see _deploy_openclaw in
+  # deployment_service.py. Left empty here (not literal placeholders) so a
+  # direct `helm install` without overrides fails predictably instead of
+  # silently deploying with a bogus key/model.
+  apiKey: ""
+  apiBase: ""
+  models: []
+
+# MLflow tracing is off in this playbook: it needs a custom image with the
+# @mlflow/mlflow-openclaw plugin baked in, which the official image lacks.
+mlflow:
+  enabled: false
+  trackingUri: ""
+  experimentId: ""

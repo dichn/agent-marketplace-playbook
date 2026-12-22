@@ -1,0 +1,9 @@
+---
+kata_instance_type: c5n.metal
+kata_volume_size: 500
+kata_node_label: feature.node.kubernetes.io/runtime.kata=true
+kata_operator_namespace: openshift-sandboxed-containers-operator
+kata_operator_channel: stable
+# Bare-metal boot is slow: 90 x 20s = 30 min for the node to join and go Ready.
+kata_node_retries: 90
+kata_node_delay: 20

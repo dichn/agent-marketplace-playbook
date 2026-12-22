@@ -1,0 +1,69 @@
+---
+- name: Apply BuildConfig + ImageStream for {{ marketplace_images_component.name }}
+  ansible.builtin.shell: |
+    set -o pipefail
+    oc process -f {{ marketplace_images_buildconfig_dir }}/{{ marketplace_images_component.name }}-buildconfig.yaml \
+      -p GIT_REPO_URL={{ _git_url | quote }} -p IMAGE_TAG={{ marketplace_images_tag | quote }} \
+      {% for k, v in marketplace_images_component.params.items() %}-p {{ k }}={{ v | quote }} {% endfor %} \
+      | oc apply -n {{ marketplace_images_project }} -f -
+  args:
+    executable: /bin/bash
+  vars:
+    _git_url: "{{ _marketplace_images_git.stdout | default('', true) or 'https://example.com/placeholder.git' }}"
+  register: _marketplace_images_apply
+  changed_when: _marketplace_images_apply.stdout is search('created|configured')
+
+- name: Look up the ImageStreamTag for {{ marketplace_images_component.name }}
+  kubernetes.core.k8s_info:
+    api_version: image.openshift.io/v1
+    kind: ImageStreamTag
+    namespace: "{{ marketplace_images_project }}"
+    name: agent-marketplace-{{ marketplace_images_component.name }}:{{ marketplace_images_tag }}
+  register: _marketplace_images_istag
+
+- name: Build the image for {{ marketplace_images_component.name }}
+  when: marketplace_images_rebuild | bool or _marketplace_images_istag.resources | length == 0
+  block:
+    - name: Create a staging dir
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: -{{ marketplace_images_component.name }}
+      register: _marketplace_images_stage
+
+    # The BuildConfigs declare contextDir: backend|frontend (for git builds),
+    # so the upload must contain that one subdirectory, not the whole repo.
+    - name: Stage source for {{ marketplace_images_component.name }}
+      ansible.posix.synchronize:
+        src: "{{ marketplace_images_src_dir }}/{{ marketplace_images_component.name }}/"
+        dest: "{{ _marketplace_images_stage.path }}/{{ marketplace_images_component.name }}/"
+        archive: true
+        rsync_opts: "{{ marketplace_images_rsync_excludes | map('regex_replace', '^', '--exclude=') | list }}"
+
+    - name: Run the S2I build for {{ marketplace_images_component.name }}
+      ansible.builtin.command: >-
+        oc start-build agent-marketplace-{{ marketplace_images_component.name }}
+        -n {{ marketplace_images_project }} --from-dir={{ _marketplace_images_stage.path }} --follow --wait
+      changed_when: true
+
+    # Deployments use the mutable tag with pullPolicy Always, so a restart is
+    # what actually rolls out the new image. Skipped on first install.
+    - name: Look up the running deployment for {{ marketplace_images_component.name }}
+      kubernetes.core.k8s_info:
+        kind: Deployment
+        namespace: "{{ marketplace_images_project }}"
+        name: "{{ preflight_release }}-{{ marketplace_images_component.name }}"
+      register: _marketplace_images_deploy
+
+    - name: Roll out the new image for {{ marketplace_images_component.name }}
+      ansible.builtin.command: >-
+        oc rollout restart deployment/{{ preflight_release }}-{{ marketplace_images_component.name }}
+        -n {{ marketplace_images_project }}
+      when: _marketplace_images_deploy.resources | length > 0
+      changed_when: true
+
+  always:
+    - name: Remove the staging dir
+      ansible.builtin.file:
+        path: "{{ _marketplace_images_stage.path }}"
+        state: absent
+      when: _marketplace_images_stage.path is defined

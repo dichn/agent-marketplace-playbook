@@ -1,0 +1,9 @@
+---
+argument_specs:
+  main:
+    short_description: Deploy Keycloak with the agent-marketplace realm
+    options:
+      keycloak_chart: {type: path, default: "<repo>/helm/keycloak", description: Chart path.}
+      keycloak_release: {type: str, default: keycloak, description: Helm release name.}
+      keycloak_realm_users: {type: list, elements: dict, default: [alice, bob], description: "Realm users (no password key; passwords are generated)."}
+      keycloak_project: {type: str, default: "{{ preflight_project }}", description: Target project (created if missing).}

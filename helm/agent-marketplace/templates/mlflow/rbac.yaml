@@ -1,0 +1,43 @@
+{{- if .Values.mlflow.enabled }}
+# RHOAI's MLflow grants workspace access via aggregation: a plain "edit"
+# RoleBinding in namespace <ns> is all a caller needs to pass
+# `x-mlflow-workspace: <ns>` (mlflow-operator-mlflow-edit aggregates into
+# the standard edit/admin ClusterRoles) — no MLflow-specific role exists.
+# The workspace is .Values.mlflow.workspace (the OpenClaw agents'
+# namespace), not this chart's own release namespace, so the RoleBinding
+# must live there too. That namespace may not exist yet on a fresh
+# cluster (it's normally created lazily by the first agent deploy) — the
+# Namespace resource below creates it idempotently ahead of time so this
+# chart install never depends on deploy ordering.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.mlflow.workspace }}
+  annotations:
+    # Shared across every per-agent Helm release too — never delete it just
+    # because the marketplace release itself is uninstalled.
+    helm.sh/resource-policy: keep
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "agent-marketplace.mlflow.fullname" . }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agent-marketplace.mlflow.fullname" . }}-edit
+  namespace: {{ .Values.mlflow.workspace }}
+  labels:
+    {{- include "agent-marketplace.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agent-marketplace.mlflow.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: edit
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
